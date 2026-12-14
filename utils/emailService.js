@@ -1110,6 +1110,30 @@ async function sendDormReminderEmail(toEmail, firstName, month, amount) {
   }
 }
 
+async function sendHardcopyReminderEmail(toEmail, firstName, missing) {
+  const appName = APP_NAME();
+  const esc = (v) => String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const items = (missing || []).map(m => `<li style="margin:4px 0;">${esc(m)}</li>`).join('');
+  const body = emailWrapper(
+    'linear-gradient(135deg,#92400e,#d97706)', '&#128196;', 'Hard Copy Requirements Reminder', appName,
+    greeting(firstName) +
+    `<p style="color:#475569;font-size:15px;line-height:1.7;margin:0 0 12px;">
+      Our records show the dormitory has not yet received the following <strong>hard copy requirements</strong> from you:
+    </p>
+    <ul style="color:#1e293b;font-size:15px;line-height:1.6;margin:0 0 16px;padding-left:22px;">${items}</ul>
+    <p style="color:#475569;font-size:14px;line-height:1.7;margin:0;">
+      Please submit them to the dormitory administrator as soon as possible. If you already submitted them, kindly let the admin know so the record can be corrected. Thank you!
+    </p>`
+  );
+  const text = `Hard Copy Requirements Reminder — ${appName}\n\nHi ${firstName},\n\nThe dormitory has not yet received:\n- ${(missing||[]).join('\n- ')}\n\nPlease submit them to the dormitory administrator. If you already did, tell the admin so the record can be corrected.`;
+  try {
+    return await _send({ to: toEmail, subject: `[${appName}] Reminder: hard copy requirements needed`, html: body, text });
+  } catch (err) {
+    console.error(`❌ [emailService] sendHardcopyReminderEmail → ${toEmail} | driver=${DRIVER} | ${err.message}`);
+    return { success: false };
+  }
+}
+
 async function sendBedAssignedEmail(toEmail, firstName, roomNumber, bedNumber) {
   const appName = APP_NAME();
   const appUrl  = APP_URL();
@@ -1241,6 +1265,7 @@ module.exports = {
   sendBedAssignedEmail,
   sendBedUnassignedEmail,
   sendAnnouncementEmail,
+  sendHardcopyReminderEmail,
   /** Returns the primary driver name ('gmailapi' | 'sendgrid' | 'smtp' | 'console') — used by server.js startup log */
   getDriver: () => (DRIVER.startsWith('sendgrid') ? 'sendgrid' : DRIVER),
   /** Per-driver health snapshot (no secrets) — safe to expose on an admin route */

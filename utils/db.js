@@ -390,6 +390,35 @@ migrate(`ALTER TABLE posts ADD COLUMN status TEXT DEFAULT 'approved'`);
 // account_status: 'pending'=awaiting approval, 'approved'=active, 'rejected'=declined
 // Existing users default to 'approved' so nothing breaks on upgrade
 migrate(`ALTER TABLE users ADD COLUMN account_status TEXT DEFAULT 'approved'`);
+
+// Presence ("Active now" / "Active 5m ago"). last_seen_at is an ISO UTC timestamp written when a
+// resident's last socket closes; show_active_status=0 lets a resident hide their activity from other residents.
+migrate(`ALTER TABLE users ADD COLUMN last_seen_at TEXT DEFAULT NULL`);
+migrate(`ALTER TABLE users ADD COLUMN show_active_status INTEGER DEFAULT 1`);
+
+// Hard-copy requirements checklist (admin-managed list + per-resident received flags). Additive + idempotent.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS hardcopy_requirements (
+    id         TEXT PRIMARY KEY,
+    label      TEXT NOT NULL,
+    sort_order INTEGER DEFAULT 0,
+    is_active  INTEGER DEFAULT 1,
+    created_at TEXT DEFAULT (datetime('now'))
+  );
+  CREATE TABLE IF NOT EXISTS hardcopy_submissions (
+    user_id        TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    requirement_id TEXT NOT NULL REFERENCES hardcopy_requirements(id) ON DELETE CASCADE,
+    received_at    TEXT DEFAULT (datetime('now')),
+    received_by    TEXT,
+    note           TEXT DEFAULT '',
+    PRIMARY KEY (user_id, requirement_id)
+  );
+`);
+// Starter list (admins can rename / add / hide in the UI). INSERT OR IGNORE: never overwrites or resurrects edits to these rows' labels.
+[['hc-application-form','Signed Application Form',1],['hc-cert-residency','Certificate of Residency',2],
+ ['hc-cert-low-income','Certificate of Low Income / Indigency',3],['hc-medical-cert','Medical Certificate',4],
+ ['hc-valid-id','Valid ID (photocopy)',5]].forEach(([id,label,ord]) =>
+  db.prepare('INSERT OR IGNORE INTO hardcopy_requirements (id,label,sort_order) VALUES (?,?,?)').run(id,label,ord));
 migrate(`ALTER TABLE rejected_registrations ADD COLUMN password_hash TEXT DEFAULT NULL`);
 migrate(`ALTER TABLE rejected_registrations ADD COLUMN cert_residency_url  TEXT DEFAULT ''`);
 migrate(`ALTER TABLE rejected_registrations ADD COLUMN cert_low_income_url TEXT DEFAULT ''`);

@@ -483,7 +483,7 @@
   var ADDR_SEL_RE = /^(perm|pres|father|mother|guardian)-(region|province|city|brgy)$/;
   var SPECIAL = {};
   ['school-name-manual-toggle', 'school-addr-manual-toggle', 'reg-school', 'reg-schooladdr',
-   'yearlevel-manual-toggle', 'reg-yearlevel', 'reg-yearlevel-manual', 'course-manual-toggle', 'reg-course', 'reg-course-manual',
+   'reg-yearlevel', 'course-manual-toggle', 'reg-course', 'reg-course-manual',
    'specialization-manual-toggle', 'reg-specialization', 'reg-specialization-manual',
    'father-deceased', 'mother-deceased', 'same-as-permanent', 'father-same-as-perm', 'mother-same-as-perm', 'guardian-same-as-perm']
     .forEach(function (k) { SPECIAL[k] = 1; });
@@ -630,8 +630,7 @@
         if (f[s[1]]) { setChecked(s[1], true); call('toggleSchoolManual', s[0]); setVal(s[2], f[s[2]]); }
       });
       // 3) year level → course → specialization (each rebuilds the next)
-      if (f['yearlevel-manual-toggle']) { setChecked('yearlevel-manual-toggle', true); call('toggleYearLevelManualMode'); setVal('reg-yearlevel-manual', f['reg-yearlevel-manual']); }
-      else if (f['reg-yearlevel']) { setVal('reg-yearlevel', f['reg-yearlevel']); call('onYearLevelChange'); }
+      if (f['reg-yearlevel']) { setVal('reg-yearlevel', f['reg-yearlevel']); call('onYearLevelChange'); }
       if (f['course-manual-toggle']) {
         setChecked('course-manual-toggle', true); call('toggleCourseManualMode');
         setVal('reg-course-manual', f['reg-course-manual']); setVal('reg-specialization-manual', f['reg-specialization-manual']);
@@ -976,8 +975,7 @@
       var ys = $('reg-yearlevel'), m = /^\s*([1-5])(?:st|nd|rd|th)?\b/i.exec(yl), yo = optByText(ys, yl);
       if (!yo && m && hasOption(ys, m[1])) yo = { value: m[1] };
       if (yo) { ys.value = yo.value; call('onYearLevelChange'); }
-      else { setChecked('yearlevel-manual-toggle', true); call('toggleYearLevelManualMode'); setVal('reg-yearlevel-manual', yl); }   // typed via "Not listed"
-      yearOk = true;
+      yearOk = !!yo;   // an unrecognised legacy value is dropped — the applicant re-picks from the 1st–5th list
     }
     var code = String(f.course || '').trim(), spec = String(f.specialization || '').trim();
     if (!code && !spec) return;

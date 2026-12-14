@@ -223,6 +223,7 @@
 </div>
 
 <script src="/js/api.js"></script>
+<script src="/js/presence.js"></script>
 <script>
   dayjs.extend(dayjs_plugin_relativeTime);
   // Facebook-style time: "Today at 10:22 AM", "Yesterday at 3:15 PM", "March 20 at 9:00 AM"
@@ -351,6 +352,7 @@
 
   async function openConversation(userId,firstName,lastName,username,avatar){
     activeConv={userId,firstName,lastName,username,avatar};
+    if(window.Presence)loadChatPresence(userId);
     // Update URL so page refresh re-opens this conversation
     const newUrl = `/messages.html?u=${encodeURIComponent(username)}`;
     if (window.location.pathname + window.location.search !== newUrl)
@@ -777,14 +779,25 @@ list.innerHTML = html;
     if(!e.target.closest('.msg-reaction-bar')&&!e.target.closest('.msg-react-trigger'))
       document.querySelectorAll('.msg-reaction-bar').forEach(b=>b.classList.add('hidden'));
   });
-  socket.on('user-online',({userId})=>{
-    document.getElementById(`online-${userId}`)?.classList.remove('hidden');
-    if(activeConv&&userId===activeConv.userId){document.getElementById('online-dot').classList.remove('hidden');document.getElementById('chat-status').textContent='Active now';}
+  // Presence: 'Active now' / 'Active 5m ago' in the chat header (server only tells friends / chat partners)
+  function showChatPresence(online,lastSeenAt){
+    const dot=document.getElementById('online-dot'),st=document.getElementById('chat-status');
+    if(dot)dot.classList.toggle('hidden',!online);
+    if(st){st.textContent=Presence.label(online,lastSeenAt);st.dataset.online=online?'1':'0';}
+  }
+  function loadChatPresence(userId){
+    fetch('/api/presence/lookup?ids='+encodeURIComponent(userId),{cache:'no-store'}).then(r=>r.ok?r.json():null).then(d=>{
+      const u=d&&d.users&&d.users[0]; if(!u||!activeConv||activeConv.userId!==userId)return;
+      Presence.set(u.id,u.online,u.lastSeenAt); showChatPresence(u.online,u.lastSeenAt);
+    }).catch(()=>{});
+  }
+  socket.on('presence:update',({userId,online,lastSeenAt})=>{
+    Presence.set(userId,online,lastSeenAt);
+    document.getElementById(`online-${userId}`)?.classList.toggle('hidden',!online);
+    if(activeConv&&userId===activeConv.userId)showChatPresence(online,lastSeenAt);
   });
-  socket.on('user-offline',({userId})=>{
-    document.getElementById(`online-${userId}`)?.classList.add('hidden');
-    if(activeConv&&userId===activeConv.userId){document.getElementById('online-dot').classList.add('hidden');document.getElementById('chat-status').textContent='Offline';}
-  });
+  socket.on('connect',()=>{ if(activeConv)loadChatPresence(activeConv.userId); });
+  setInterval(()=>{ if(!document.hidden&&activeConv){const s=Presence.state[activeConv.userId]; if(s)showChatPresence(s.online,s.lastSeenAt);} },30000);
 
   // New conversation modal
   function openNewConvModal(){document.getElementById('new-conv-modal').classList.remove('hidden');document.getElementById('user-search-input').focus();}

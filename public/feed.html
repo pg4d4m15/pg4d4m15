@@ -182,6 +182,9 @@
       </div>
     </div>
 
+    <!-- Active now (friends / chat partners) — filled by js/presence.js -->
+    <div id="presence-strip" class="hidden bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 px-4 pt-3 pb-2"></div>
+
     <!-- Feed tabs -->
     <div class="flex gap-2">
       <button onclick="switchFeed('feed')" id="tab-feed" class="flex-1 py-2.5 text-sm font-semibold rounded-xl bg-white dark:bg-slate-900 border border-brand-500 text-brand-600 transition-colors">My Feed</button>
@@ -406,6 +409,7 @@
 </div>
 
 <script src="/js/api.js"></script>
+<script src="/js/presence.js"></script>
 <script src="/js/course-catalog.js"></script>
 <script src="/js/my-application.js"></script>
 <script src="/js/resident-survey.js"></script>
@@ -454,6 +458,7 @@
     currentUser=data.user;
     window.__currentUser=currentUser;
     socket.emit('join',currentUser.id);
+    try{ Presence.mountStrip(socket, document.getElementById('presence-strip')); }catch(e){ console.warn('[presence]',e); }
     const av=currentUser.avatar||avatarUrl(currentUser.firstName,currentUser.lastName);
     ['nav-avatar','create-avatar','left-avatar'].forEach(id=>{const el=document.getElementById(id);if(el)el.src=av;});
     document.getElementById('left-name').textContent=fullName(currentUser);

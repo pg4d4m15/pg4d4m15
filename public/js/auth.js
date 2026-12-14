@@ -624,13 +624,8 @@ async function validateStep(step) {
     // School — Year Level first, then Course, then optional Specialization.
     // Each has an independent "Not listed" checkbox — checked means the
     // dropdown is irrelevant and only its plain-text sibling is validated.
-    var yearManualEl = $('reg-yearlevel-manual');
-    var yearIsManual = !!($('yearlevel-manual-toggle') && $('yearlevel-manual-toggle').checked);
-    if (yearIsManual) {
-      if (!yearManualEl || !yearManualEl.value.trim()) { showStepError(3, 'Please type your year level.'); yearManualEl?.focus(); return false; }
-    } else {
-      if (!$('reg-yearlevel') || !$('reg-yearlevel').value) { showStepError(3, 'Please select your year level.'); return false; }
-    }
+    // Year Level is a fixed 1st–5th list (it drives the course filter) — no manual entry.
+    if (!$('reg-yearlevel') || !$('reg-yearlevel').value) { showStepError(3, 'Please select your year level.'); return false; }
 
     var courseManualEl = $('reg-course-manual');
     var courseIsManual = !!($('course-manual-toggle') && $('course-manual-toggle').checked);
@@ -2128,11 +2123,9 @@ async function completeRegistration() {
     fd.append('schoolName',   $('reg-school') ? $('reg-school').value.trim() : 'Aurora State College of Technology');
     fd.append('schoolAddress', $('reg-schooladdr') ? $('reg-schooladdr').value.trim() : 'Zabali, Baler, Aurora');
 
-    // Year Level — manual text wins over the dropdown label when "Not listed" is checked
-    var yearIsManual = !!($('yearlevel-manual-toggle') && $('yearlevel-manual-toggle').checked);
-    var yearLevelVal = yearIsManual
-      ? (($('reg-yearlevel-manual')||{}).value||'').trim()
-      : (($('reg-yearlevel') && $('reg-yearlevel').value) ? $('reg-yearlevel').options[$('reg-yearlevel').selectedIndex].text : '');   // '' (not the "— Select Year Level —" label) when nothing is chosen
+    // Year Level — always the selected dropdown label ('' when nothing is chosen)
+    var yearLevelVal = ($('reg-yearlevel') && $('reg-yearlevel').value)
+      ? $('reg-yearlevel').options[$('reg-yearlevel').selectedIndex].text : '';
     fd.append('yearLevel', yearLevelVal);
 
     // Course: if a specialization was selected, its value IS the specific course code
@@ -3070,34 +3063,12 @@ function onYearLevelChange() {
     ' programs visible → ' + totalShown + ' unique course entries in dropdown');
 }
 
-// ── Manual-entry toggles ───────────────────────────────────────────────────
+// ── Manual-entry toggles (school name/address, course, specialization) ─────
+// Year Level has NO manual entry — it is a fixed 1st–5th list that filters courses.
 // Independent checkboxes, deliberately NOT tied to any dropdown option value
 // or datalist/autocomplete — "not listed" means the resident's answer is not
 // among the fixed choices, so it must not be constrained back to them, and
 // the toggle state must not depend on (and reset with) the dropdown's value.
-
-function toggleYearLevelManualMode() {
-  var manual = $('yearlevel-manual-toggle').checked;
-  var sel    = $('reg-yearlevel');
-  var input  = $('reg-yearlevel-manual');
-  var hint   = $('yearlevel-hint');
-  if (manual) {
-    sel.classList.add('hidden');
-    input.classList.remove('hidden');
-    input.focus();
-    if (hint) hint.classList.add('hidden');
-    // Can't filter courses by an unknown/non-standard year level — fall back
-    // to letting the resident pick from the full unfiltered course list.
-    buildFullCourseList();
-  } else {
-    sel.classList.remove('hidden');
-    input.classList.add('hidden');
-    input.value = '';
-    if (hint) hint.classList.remove('hidden');
-    onYearLevelChange(); // rebuild the course list filtered by the select's current value
-  }
-  console.log('[DAMIS] Year Level manual entry = ' + manual);
-}
 
 function buildFullCourseList() {
   var courseSel = $('reg-course');

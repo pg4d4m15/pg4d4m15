@@ -519,7 +519,7 @@
             </div>
             <p class="text-xs text-slate-400 -mt-2 mb-3">Studying elsewhere? Check the box above the field to type your school's name/address manually.</p>
 
-            <!-- Year Level → Course → Specialization (cascading, each with an independent manual-entry toggle) -->
+            <!-- Year Level → Course → Specialization (cascading). Year Level is a fixed 1st–5th list (no manual entry): it filters the course list. -->
 
             <!-- Row 1: Year Level -->
             <div class="grid grid-cols-2 gap-3 mb-3">
@@ -527,10 +527,6 @@
                 <div class="flex items-center justify-between mb-1.5">
                   <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300">
                     <i class="fa-solid fa-layer-group text-indigo-400 mr-1"></i>Year Level <span class="text-red-400">*</span>
-                  </label>
-                  <label class="flex items-center gap-1.5 cursor-pointer text-xs text-slate-500 font-semibold select-none">
-                    <input type="checkbox" id="yearlevel-manual-toggle" onchange="toggleYearLevelManualMode()" class="w-3.5 h-3.5 accent-indigo-600"/>
-                    Not listed
                   </label>
                 </div>
                 <div class="relative">
@@ -546,8 +542,6 @@
                   <i class="fa-solid fa-chevron-down absolute right-3 top-1/2 -translate-y-1/2 text-slate-300 text-xs pointer-events-none"></i>
                 </div>
                 <p id="yearlevel-hint" class="text-xs text-slate-400 mt-1">Select your year level first to filter available courses.</p>
-                <input id="reg-yearlevel-manual" type="text" placeholder="Type your year level..."
-                  class="hidden form-input w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 text-sm text-slate-700 dark:text-slate-100"/>
               </div>
               <div>
                 <div class="flex items-center justify-between mb-1.5">

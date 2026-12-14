@@ -234,7 +234,7 @@ if (!process.env.SESSION_SECRET) {
   log.warn('⚠️  SESSION_SECRET is not set — using an insecure development-only fallback. Set it in .env before deploying.');
 }
 
-app.use(session({
+const sessionMiddleware = session({
   store: new SqliteStore({
     client: sessionDb,
     expired: {
@@ -251,7 +251,10 @@ app.use(session({
     sameSite: 'lax', // explicit, rather than relying on each browser's own default
     maxAge:   24 * 60 * 60 * 1000,
   }
-}));
+});
+app.use(sessionMiddleware);
+// Let Socket.io read the same session cookie (used by presence to know WHO a socket really is).
+io.engine.use(sessionMiddleware);
 
 // ── Registration limiters (keyed per E-MAIL, not per IP) ──────────────
 // Behind Railway, req.ip can be the proxy's address — shared by every resident — so 5 OTP
@@ -486,19 +489,28 @@ app.use('/', documentRoutes);
 app.use('/', aiRoutes);
 app.use('/', researchRoutes);
 app.use('/', announcementRoutes);
+app.use('/', require('./routes/presence'));
+app.use('/', require('./routes/hardcopy'));
 
 // ── Socket.io ─────────────────────────────────────────
-const onlineUsers = new Map(); // userId → socketId
+const { findUserById } = require('./utils/db');
+const presence = require('./utils/presence');
+presence.init(io);
+const onlineUsers = new Map(); // userId → socketId (legacy)
+const sessionUserId = (socket) => socket.request?.session?.passport?.user || null;
 
 io.on('connection', (socket) => {
   // Client joins their own room + broadcasts online
+  // Presence is bound to the logged-in SESSION user, never to an id the client sends (that could be spoofed).
+  const _pid = sessionUserId(socket);
+  if (_pid) { socket.presenceId = _pid; presence.connect(_pid, socket.id); }
+
   socket.on('join', (userId) => {
     if (!userId) return;
     socket.join(`user:${userId}`);
     socket.userId = userId;
     onlineUsers.set(userId, socket.id);
     log.socket(`User connected: ${userId} (online: ${onlineUsers.size})`);
-    socket.broadcast.emit('user-online', { userId });
   });
 
   // Admins join a special room to receive real-time registration/moderation alerts
@@ -506,6 +518,12 @@ io.on('connection', (socket) => {
     if (!userId) return;
     socket.join('admins');
     log.socket(`Admin joined monitoring room: ${userId}`);
+  });
+
+  // Admin presence feed: joined ONLY if the session user is really an admin (not just claiming to be one).
+  socket.on('join-presence-admin', () => {
+    const u = _pid ? findUserById(_pid) : null;
+    if (u && (u.role === 'admin' || u.role === 'superadmin')) socket.join('presence-admins');
   });
 
   // Join a specific DM room (both participants)
@@ -538,10 +556,8 @@ io.on('connection', (socket) => {
   });
 
   socket.on('disconnect', () => {
-    if (socket.userId) {
-      onlineUsers.delete(socket.userId);
-      socket.broadcast.emit('user-offline', { userId: socket.userId });
-    }
+    if (socket.userId) onlineUsers.delete(socket.userId);
+    if (socket.presenceId) presence.disconnect(socket.presenceId, socket.id);
   });
 });
 
