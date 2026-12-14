@@ -491,7 +491,6 @@ app.use('/', researchRoutes);
 app.use('/', announcementRoutes);
 app.use('/', require('./routes/presence'));
 app.use('/', require('./routes/hardcopy'));
-app.use('/', require('./routes/autobackup'));
 
 // ── Socket.io ─────────────────────────────────────────
 const { findUserById } = require('./utils/db');
@@ -698,9 +697,6 @@ httpServer.listen(PORT, async () => {
   setTimeout(runAutoRemind, 30_000);
   log.info('Billing auto-remind scheduler started (checks every 6h, triggers last 5 days of month)');
 })();
-
-// ── Automatic off-site database backups (daily, Cloudinary + volume) ──
-require('./utils/autoBackup').start();
 
 // ── Graceful shutdown ─────────────────────────────────
 function shutdown(signal) {
