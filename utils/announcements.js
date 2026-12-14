@@ -1,7 +1,8 @@
 /**
- * utils/announcements.js — Login-page announcements
+ * utils/announcements.js — Announcements (login page + home feed)
  *
- * Notices shown to visitors on the login page (public/index.html). Two ways in:
+ * Notices shown to visitors on the login page (public/index.html) AND at the top of the
+ * logged-in home feed (public/feed.html, via public/js/feed-announcements.js). Two ways in:
  *   • manual — an admin writes one in Admin → Community → Announcements
  *   • auto   — createSemesterAnnouncement() is called by the "Start New Semester"
  *              rollover (routes/admin.js) so returning residents learn that their
@@ -55,6 +56,7 @@ const TYPES        = ['info', 'success', 'warning', 'urgent'];
 const TITLE_MAX    = 120;
 const BODY_MAX     = 1000;
 const PUBLIC_LIMIT = 3; // the login card is small — never show more than this
+const FEED_LIMIT   = 5; // the home feed has more room (public/js/feed-announcements.js)
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -158,8 +160,8 @@ function listAnnouncements() {
   return db.prepare('SELECT * FROM announcements ORDER BY created_at DESC, rowid DESC').all().map(toAdminShape);
 }
 
-/** What visitors see: active, inside its date window, newest first, capped. */
-function listPublicAnnouncements() {
+/** What visitors see: active, inside its date window, newest first, capped. `limit` defaults to the login-card cap. */
+function listPublicAnnouncements(limit = PUBLIC_LIMIT) {
   const today = phToday();
   return db.prepare(`
     SELECT * FROM announcements
@@ -168,7 +170,7 @@ function listPublicAnnouncements() {
        AND (show_until IS NULL OR show_until >= ?)
      ORDER BY created_at DESC, rowid DESC
      LIMIT ?
-  `).all(today, today, PUBLIC_LIMIT).map(toPublicShape);
+  `).all(today, today, limit).map(toPublicShape);
 }
 
 // ── Writes ─────────────────────────────────────────────────────────────────
@@ -258,7 +260,7 @@ function createSemesterAnnouncement({ semester, schoolYear, adminId = '' }) {
 }
 
 module.exports = {
-  TYPES, TITLE_MAX, BODY_MAX,
+  TYPES, TITLE_MAX, BODY_MAX, PUBLIC_LIMIT, FEED_LIMIT,
   validateInput, buildSemesterTemplate,
   findAnnouncement, listAnnouncements, listPublicAnnouncements,
   createAnnouncement, updateAnnouncement, setAnnouncementActive, deleteAnnouncement,

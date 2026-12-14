@@ -1,7 +1,7 @@
 /**
  * routes/announcements.js — Login-page announcements API
  *
- *   PUBLIC  GET    /api/announcements/public          what the login page shows
+ *   PUBLIC  GET    /api/announcements/public          what the login page shows (?context=feed → the home feed's longer list)
  *   ADMIN   GET    /api/admin/announcements           all announcements (admin tab)
  *   ADMIN   GET    /api/admin/announcements/template  "applications open" wording for the current semester
  *   ADMIN   POST   /api/admin/announcements           create
@@ -33,6 +33,11 @@ const { db } = require('../utils/db');
 const SUBJECT_MAX = 150;
 const MESSAGE_MAX = 5000; // e-mail has room the login card does not
 
+/** Tell open home feeds to re-fetch their announcement banners (no payload — they just reload). */
+function pingFeeds(req) {
+  try { req.app.get('io')?.emit('announcements-changed'); } catch (e) { /* live refresh is best-effort */ }
+}
+
 // Same pattern as routes/admin.js: stash the message so the request logger prints it inline.
 function send500(res, err, label = '') {
   const msg = err?.message || String(err);
@@ -46,7 +51,8 @@ function send500(res, err, label = '') {
 router.get('/api/announcements/public', (req, res) => {
   try {
     res.set('Cache-Control', 'no-cache'); // admin edits must show up on the next page load
-    res.json({ announcements: ann.listPublicAnnouncements() });
+    const limit = req.query.context === 'feed' ? ann.FEED_LIMIT : ann.PUBLIC_LIMIT;
+    res.json({ announcements: ann.listPublicAnnouncements(limit) });
   } catch (err) {
     log.error(`[announcements] public list failed: ${err.message}`);
     // The login page ignores this failure and simply shows no banner.
@@ -77,6 +83,7 @@ router.post('/api/admin/announcements', requireAdmin, (req, res) => {
     const created = ann.createAnnouncement(value, req.user.id);
     logAdminAction(req.user.id, 'announcement_created', 'announcement', created.id, created.title);
     log.admin(`📢 Announcement created: "${created.title}" by @${req.user.username}`);
+    pingFeeds(req);
     res.status(201).json({ announcement: created });
   } catch (err) { send500(res, err, 'announcement create'); }
 });
@@ -89,6 +96,7 @@ router.put('/api/admin/announcements/:id', requireAdmin, (req, res) => {
     if (!updated) return res.status(404).json({ error: 'Announcement not found.' });
     logAdminAction(req.user.id, 'announcement_updated', 'announcement', updated.id, updated.title);
     log.admin(`📢 Announcement updated: "${updated.title}" by @${req.user.username}`);
+    pingFeeds(req);
     res.json({ announcement: updated });
   } catch (err) { send500(res, err, 'announcement update'); }
 });
@@ -103,6 +111,7 @@ router.patch('/api/admin/announcements/:id/active', requireAdmin, (req, res) => 
     logAdminAction(req.user.id, req.body.isActive ? 'announcement_shown' : 'announcement_hidden',
       'announcement', updated.id, updated.title);
     log.admin(`📢 Announcement ${req.body.isActive ? 'shown' : 'hidden'}: "${updated.title}" by @${req.user.username}`);
+    pingFeeds(req);
     res.json({ announcement: updated });
   } catch (err) { send500(res, err, 'announcement toggle'); }
 });
@@ -114,6 +123,7 @@ router.delete('/api/admin/announcements/:id', requireAdmin, (req, res) => {
     }
     logAdminAction(req.user.id, 'announcement_deleted', 'announcement', req.params.id, '');
     log.admin(`📢 Announcement deleted (${req.params.id}) by @${req.user.username}`);
+    pingFeeds(req);
     res.json({ success: true });
   } catch (err) { send500(res, err, 'announcement delete'); }
 });

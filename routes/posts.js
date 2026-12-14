@@ -4,6 +4,7 @@
  * GET  /api/posts/feed        — personalized feed (people you follow + yourself)
  * GET  /api/posts/explore     — all public posts
  * POST /api/posts             — create a post (with optional image)
+ * GET  /api/mentions/suggest  — "@" picker: residents (and, for admins, @everyone/@boys/@girls)
  * GET  /api/posts/:id         — single post with comments
  * PUT  /api/posts/:id         — edit your post
  * DELETE /api/posts/:id       — delete your post
@@ -19,6 +20,7 @@ const router  = express.Router();
 
 const { requireAuth } = require('../middleware/auth');
 const log = require('../utils/logger');
+const mentions = require('../utils/mentions');
 const { uploadPostImage } = require('../middleware/upload');
 const {
   db,
@@ -36,7 +38,7 @@ const {
 router.get('/api/posts/feed', requireAuth, (req, res) => {
   const page  = parseInt(req.query.page)  || 1;
   const limit = parseInt(req.query.limit) || 10;
-  const posts = getFeedPosts({ viewerId: req.user.id, page, limit });
+  const posts = mentions.attachMentions(getFeedPosts({ viewerId: req.user.id, page, limit }));
   res.json({ posts, page, hasMore: posts.length === limit });
 });
 
@@ -47,8 +49,25 @@ router.get('/api/posts/explore', (req, res) => {
   const page     = parseInt(req.query.page)  || 1;
   const limit    = parseInt(req.query.limit) || 10;
   const viewerId = req.isAuthenticated() ? req.user.id : null;
-  const posts    = getPublicPosts({ viewerId, page, limit });
+  const posts    = mentions.attachMentions(getPublicPosts({ viewerId, page, limit }));
   res.json({ posts, page, hasMore: posts.length === limit });
+});
+
+// ════════════════════════════════════════════════════
+// "@" PICKER — suggestions while typing
+// ════════════════════════════════════════════════════
+// scope=post     residents by name/username; admins also get @everyone / @boys / @girls
+// scope=incident residents only (no groups)
+// Registered before /api/posts/:id style routes; the path is outside /api/posts on purpose.
+router.get('/api/mentions/suggest', requireAuth, (req, res) => {
+  try {
+    const scope = req.query.scope === 'incident' ? 'incident' : 'post';
+    res.set('Cache-Control', 'no-store');
+    res.json(mentions.suggest({ q: req.query.q, viewer: req.user, scope }));
+  } catch (err) {
+    log.error(`[mentions] suggest failed: ${err.message}`);
+    res.status(500).json({ groups: [], users: [], error: 'Could not load suggestions.' });
+  }
 });
 
 // ════════════════════════════════════════════════════
@@ -69,6 +88,11 @@ router.post('/api/posts', requireAuth, ...uploadPostImage, async (req, res) => {
     // Broadcast to all connected admins that a new post is pending
     const io = req.app.get('io');
     if (io) io.emit('new-notification', { type: 'new_pending_post', postId: post.id });
+
+    // @mentions: admin posts are approved at once, so notify now. Resident posts are pending —
+    // the mentions are notified when the post is approved (hook registered in utils/mentions.js).
+    if (post.status === 'approved') mentions.notifyPostMentions({ postId: post.id, io });
+    mentions.attachMentions(post);
 
     // Auto-moderation (runs async, doesn't block response)
     if (getSetting('auto_moderation', '0') === '1') {
@@ -212,8 +236,14 @@ router.get('/api/posts/:id', (req, res) => {
   const viewerId = req.isAuthenticated() ? req.user.id : null;
   const post = getPostById(req.params.id, viewerId);
   if (!post) return res.status(404).json({ error: 'Post not found.' });
+  // Pending / rejected posts are visible to their author and admins only (this route is also
+  // the target of notification deep links, so it must not leak posts still under review).
+  const isAdmin = req.user && (req.user.role === 'admin' || req.user.role === 'superadmin');
+  if (post.status !== 'approved' && !(viewerId && viewerId === post.userId) && !isAdmin) {
+    return res.status(404).json({ error: 'Post not found.' });
+  }
   const comments = getComments(req.params.id);
-  res.json({ post, comments });
+  res.json({ post: mentions.attachMentions(post), comments });
 });
 
 // ════════════════════════════════════════════════════
@@ -224,7 +254,9 @@ router.put('/api/posts/:id', requireAuth, (req, res) => {
   if (!content?.trim()) return res.status(400).json({ error: 'Post content cannot be empty.' });
   const post = updatePost(req.params.id, req.user.id, { content: content.trim(), privacy });
   if (!post) return res.status(403).json({ error: 'Not found or not your post.' });
-  res.json({ post });
+  // Mentions added by the edit are notified (people already notified are skipped).
+  if (post.status === 'approved') mentions.notifyPostMentions({ postId: post.id, io: req.app.get('io') });
+  res.json({ post: mentions.attachMentions(post) });
 });
 
 // ════════════════════════════════════════════════════

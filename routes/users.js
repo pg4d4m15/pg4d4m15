@@ -41,6 +41,7 @@ const {
 
 const log = require('../utils/logger');
 const profileViews = require('../utils/profileViews');
+const mentions = require('../utils/mentions');
 
 // ── Location privacy (RA 10173 — data minimisation / proportionality) ─────────
 // Registration stores full addresses as "Barangay, City/Municipality, Province,
@@ -733,7 +734,9 @@ router.post('/api/incidents', requireAuth, multerUpload.single('image'), async (
       severity: severity || 'medium',
       imageUrl,
     });
-    log.info(`Incident report submitted by @${req.user.username}: "${title.trim()}" [${category || 'other'}]${imageUrl ? ' +photo' : ''}`);
+    // Residents named with "@" in the description are recorded for the admin view (they are NOT notified).
+    const mentioned = mentions.saveIncidentMentions(id, description);
+    log.info(`Incident report submitted by @${req.user.username}: "${title.trim()}" [${category || 'other'}]${imageUrl ? ' +photo' : ''}${mentioned.length ? ` +${mentioned.length} mention(s)` : ''}`);
 
     // Real-time nudge for admins — incidents (safety/security) warrant faster
     // visibility than routine maintenance items, which don't push over sockets.

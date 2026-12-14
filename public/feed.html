@@ -18,6 +18,8 @@
   <link rel="stylesheet" href="/css/app.css"/>
   <link rel="stylesheet" href="/css/polish.css"/>
   <script src="/js/dialog.js"></script>
+  <script src="/js/mentions.js"></script>
+  <script src="/js/feed-announcements.js" defer></script>
   <script>tailwind.config={darkMode:'class',theme:{extend:{fontFamily:{display:['Sora','sans-serif'],sans:['DM Sans','sans-serif']},colors:{brand:{50:'#eef6ff',100:'#d9ecff',400:'#4da6ff',500:'#1a8cff',600:'#0070e0',700:'#005bb5'}}}}}</script>
   <style>
     #post-input{resize:none;min-height:56px;max-height:200px;overflow-y:auto;transition:min-height .18s;}
@@ -149,7 +151,7 @@
       <div class="flex gap-3">
         <img id="create-avatar" src="" alt="me" class="w-10 h-10 rounded-full object-cover flex-shrink-0" onerror="this.src='https://ui-avatars.com/api/?name=U&background=1a8cff&color=fff'"/>
         <div class="flex-1">
-          <textarea id="post-input" placeholder="What's on your mind?"
+          <textarea id="post-input" placeholder="What's on your mind? Type @ to mention someone"
             class="w-full bg-slate-50 dark:bg-slate-800 rounded-xl px-4 py-3 text-sm text-slate-800 dark:text-slate-100 outline-none border border-transparent focus:border-brand-400 focus:bg-white dark:focus:bg-slate-700 transition-all"
             oninput="autoResize(this);updateCharCount()"></textarea>
           <div id="img-preview-wrap" class="hidden mt-2 relative">
@@ -182,8 +184,8 @@
       </div>
     </div>
 
-    <!-- Active now (friends / chat partners) — filled by js/presence.js -->
-    <div id="presence-strip" class="hidden bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 px-4 pt-3 pb-2"></div>
+    <!-- Announcements (public/js/feed-announcements.js fills + shows this) -->
+    <div id="feed-announcements" class="hidden space-y-3" aria-live="polite"></div>
 
     <!-- Feed tabs -->
     <div class="flex gap-2">
@@ -409,7 +411,6 @@
 </div>
 
 <script src="/js/api.js"></script>
-<script src="/js/presence.js"></script>
 <script src="/js/course-catalog.js"></script>
 <script src="/js/my-application.js"></script>
 <script src="/js/resident-survey.js"></script>
@@ -458,7 +459,6 @@
     currentUser=data.user;
     window.__currentUser=currentUser;
     socket.emit('join',currentUser.id);
-    try{ Presence.mountStrip(socket, document.getElementById('presence-strip')); }catch(e){ console.warn('[presence]',e); }
     const av=currentUser.avatar||avatarUrl(currentUser.firstName,currentUser.lastName);
     ['nav-avatar','create-avatar','left-avatar'].forEach(id=>{const el=document.getElementById(id);if(el)el.src=av;});
     document.getElementById('left-name').textContent=fullName(currentUser);
@@ -471,6 +471,7 @@
       if(link)link.classList.remove('hidden');
     }
     await Promise.all([loadFeed(),loadSuggested(),loadFollowRequests(),loadNavCounts()]);
+    openPostFromHash(); // notification links look like /feed.html#post-<id> (e.g. "mentioned you in a post")
     // Dormitory data loads lazily when panel is opened (improves initial page load)
     if (window.ResidentSurvey) ResidentSurvey.init(); // fire-and-forget, never blocks feed load
   }
@@ -783,7 +784,36 @@
     loadFeed();
   }
   async function loadMorePosts(){if(!feedHasMore)return;feedPage++;await loadFeed(false);}
+  // Scroll to (and briefly outline) the post named in the URL hash. A post that is not on the
+  // first page of the feed — typically one you were mentioned in — is fetched and shown on top.
+  async function openPostFromHash(){
+    const m=/^#post-([\w-]+)$/.exec(location.hash||'');
+    if(!m)return;
+    const id=m[1];
+    let el=document.getElementById(`post-${id}`);
+    if(!el){
+      try{
+        const r=await fetch(`/api/posts/${encodeURIComponent(id)}`);
+        if(!r.ok){toast('That post is no longer available.','info');return;}
+        const d=await r.json();
+        if(!d.post)return;
+        el=document.createElement('div');el.className='post-card p-4';el.id=`post-${id}`;
+        el.innerHTML=renderPostHTML(d.post);
+        document.getElementById('posts-container').prepend(el);
+        loadReactions(id);
+      }catch{return;}
+    }
+    el.scrollIntoView({behavior:'smooth',block:'center'});
+    el.classList.add('ring-2','ring-brand-400');
+    setTimeout(()=>el.classList.remove('ring-2','ring-brand-400'),3000);
+  }
+  window.addEventListener('hashchange',openPostFromHash);
+
   function clearSkeletons(){['skeleton-1','skeleton-2'].forEach(id=>{const el=document.getElementById(id);if(el)el.remove();});}
+
+  // Raw post text by id. The page shows mentions as names ("@Juan Dela Cruz") but the post
+  // is stored with usernames ("@juan4821"); the edit box must start from the stored text.
+  const _postRaw={};
 
   function appendPost(post){
     const container=document.getElementById('posts-container');
@@ -796,6 +826,7 @@
   }
 
   function renderPostHTML(post){
+    _postRaw[post.id]=post.content;
     const isOwn=currentUser&&post.userId===currentUser.id;
     const imgHTML=post.imageUrl?`<img src="${escHtml(post.imageUrl)}" class="post-img mt-3 cursor-pointer" alt="post" loading="lazy" onclick="openImgViewer('${escHtml(post.imageUrl)}')"/>`:'';
     const verified=post.author.idVerified?'<i class="fa-solid fa-circle-check text-brand-500 text-xs ml-1"></i>':'';
@@ -812,7 +843,7 @@
           </div>
           ${isOwn?`<div class="relative flex-shrink-0"><button onclick="togglePostMenu('${post.id}')" class="w-7 h-7 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-slate-400"><i class="fa-solid fa-ellipsis"></i></button><div id="menu-${post.id}" class="hidden absolute right-0 top-8 w-40 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-100 dark:border-slate-700 py-1 z-10"><button onclick="openEditModal('${post.id}')" class="w-full text-left px-4 py-2 text-sm text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 flex items-center gap-2"><i class="fa-solid fa-pen text-xs w-4"></i> Edit</button><button onclick="deletePost('${post.id}')" class="w-full text-left px-4 py-2 text-sm text-red-500 hover:bg-red-50 dark:hover:bg-red-950 flex items-center gap-2"><i class="fa-solid fa-trash text-xs w-4"></i> Delete</button></div></div>`:''}
         </div>
-        <p class="text-sm text-slate-800 dark:text-slate-200 mt-2 leading-relaxed whitespace-pre-line">${escHtml(post.content)}</p>
+        <p class="text-sm text-slate-800 dark:text-slate-200 mt-2 leading-relaxed whitespace-pre-line">${window.DamisMentions?DamisMentions.renderText(post.content,post.mentions):escHtml(post.content)}</p>
         ${imgHTML}
         <div id="reaction-summary-${post.id}" class="flex items-center gap-1.5 mt-2 flex-wrap min-h-[18px]"></div>
         <div class="flex items-center gap-0.5 mt-2 pt-2 border-t border-slate-50 dark:border-slate-800">
@@ -1133,7 +1164,7 @@
   function openEditModal(postId){
     editingPostId=postId;
     const card=document.getElementById(`post-${postId}`);
-    const content=card.querySelector('p.text-sm.text-slate-800')?.textContent||card.querySelector('p.text-sm')?.textContent||'';
+    const content=(_postRaw[postId]!=null?_postRaw[postId]:(card.querySelector('p.text-sm.text-slate-800')?.textContent||card.querySelector('p.text-sm')?.textContent||''));
     document.getElementById('edit-content').value=content.trim();
     document.getElementById('edit-modal').classList.remove('hidden');
     togglePostMenu(postId);
@@ -1147,7 +1178,8 @@
     const data=await res.json();
     if(data.error){toast(data.error,'error');return;}
     const card=document.getElementById(`post-${editingPostId}`);
-    if(card){const p=card.querySelector('p.text-sm.text-slate-800')||card.querySelector('p.text-sm');if(p)p.textContent=content;}
+    if(card){const p=card.querySelector('p.text-sm.text-slate-800')||card.querySelector('p.text-sm');if(p)p.innerHTML=window.DamisMentions?DamisMentions.renderText(content,data.post&&data.post.mentions):escHtml(content);}
+    _postRaw[editingPostId]=content;
     toast('Post updated!');closeEditModal();
   }
   async function deletePost(postId){
@@ -1282,11 +1314,11 @@
     if(!data.notifications?.length){list.innerHTML='<p class="text-sm text-slate-400 text-center py-8">No notifications yet.</p>';return;}
     list.innerHTML=data.notifications.map(n=>`<div onclick="markOneRead('${n.id}')" class="flex items-start gap-3 px-5 py-3 ${n.is_read?'opacity-60':'bg-blue-50/50 dark:bg-blue-950/30'} hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer transition-colors">
       <img src="${escHtml(n.avatar||avatarUrl(n.first_name||'U',''))}" class="w-9 h-9 rounded-full object-cover flex-shrink-0" onerror="this.src='${avatarUrl(n.first_name||'U','')}'" />
-      <div class="flex-1 min-w-0"><p class="text-sm text-slate-700 dark:text-slate-200">${escHtml(n.message||notifText(n))}</p><p class="text-xs text-slate-400 mt-0.5">${fbTime(n.created_at)}</p></div>
+      <div class="flex-1 min-w-0"><p class="text-sm text-slate-700 dark:text-slate-200">${escHtml((n.type==='mention'?'':n.message)||notifText(n))}</p><p class="text-xs text-slate-400 mt-0.5">${fbTime(n.created_at)}</p></div>
       ${!n.is_read?'<div class="w-2 h-2 rounded-full bg-brand-500 flex-shrink-0 mt-1.5"></div>':''}
     </div>`).join('');
   }
-  function notifText(n){if(n.type==='like')return`${n.first_name} liked your post`;if(n.type==='comment')return`${n.first_name} commented on your post`;if(n.type==='follow')return`${n.first_name} started following you`;return'New notification';}
+  function notifText(n){if(n.type==='like')return`${n.first_name} liked your post`;if(n.type==='comment')return`${n.first_name} commented on your post`;if(n.type==='follow')return`${n.first_name} started following you`;if(n.type==='mention')return`${n.first_name||'Someone'} ${n.message||'mentioned you in a post'}`;return'New notification';}
   async function markOneRead(id){await fetch(`/api/notifications/${id}/read`,{method:'PUT'});loadNavCounts();}
   async function markAllRead(){await fetch('/api/notifications/read-all',{method:'PUT'});loadNavCounts();loadNotifications();}
 
@@ -1299,8 +1331,12 @@
       loadFeed();
     } else if(data.type==='post_rejected'){
       toast('❌ Your post was removed'+(data.message?': '+data.message.replace('Your post was removed: ',''):'.'),'error');
+    } else if(data.type==='mention'){
+      toast('💬 '+(data.message||'You were mentioned in a post'),'info');
     }
   });
+  // An admin posted / edited / hid an announcement -> refresh the banner at the top of the feed
+  socket.on('announcements-changed',()=>{ if(window.FeedAnnouncements)FeedAnnouncements.reload(); });
   // Admin approved / declined / revoked a correction request -> refresh the My Application card (and sheet, if open)
   socket.on('revision-updated', () => { if (typeof loadMyApplicationCard === 'function') loadMyApplicationCard(); });
   socket.on('bed_assigned', ({ roomNumber, bedNumber }) => {
@@ -1645,6 +1681,14 @@
     else if (p === 'residents') openResidentsPanel();
   }
 
+    // "@" picker on the composer, the edit box and the incident description (those modals come later in the page)
+    document.addEventListener('DOMContentLoaded',()=>{
+      if(!window.DamisMentions)return;
+      DamisMentions.attach(document.getElementById('post-input'),{scope:'post'});
+      DamisMentions.attach(document.getElementById('edit-content'),{scope:'post'});
+      DamisMentions.attach(document.getElementById('incident-description'),{scope:'incident'});
+    });
+
     init().then(openPanelFromUrl);
 </script>
 
@@ -1845,6 +1889,7 @@
         <textarea id="incident-description" rows="3" maxlength="600"
           class="w-full bg-slate-50 dark:bg-slate-800 rounded-xl px-4 py-2.5 text-sm border border-transparent focus:border-red-400 outline-none resize-none"
           placeholder="Please describe what happened in detail, including anyone involved and when it occurred."></textarea>
+        <p class="text-[11px] leading-snug text-slate-400 mt-1">Tip: type <b>@</b> to name a resident involved. They are not notified — only our team sees it.</p>
       </div>
       <!-- Location -->
       <div>

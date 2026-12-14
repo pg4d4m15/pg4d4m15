@@ -99,6 +99,7 @@
         <button onclick="setFilter('like',this)" class="filter-btn text-xs font-semibold px-3 py-1.5 rounded-full border border-slate-200 dark:border-slate-700 text-slate-500 transition-all"><i class="fa-solid fa-heart mr-1 text-red-400"></i>Likes</button>
         <button onclick="setFilter('comment',this)" class="filter-btn text-xs font-semibold px-3 py-1.5 rounded-full border border-slate-200 dark:border-slate-700 text-slate-500 transition-all"><i class="fa-solid fa-comment mr-1 text-brand-400"></i>Comments</button>
         <button onclick="setFilter('follow',this)" class="filter-btn text-xs font-semibold px-3 py-1.5 rounded-full border border-slate-200 dark:border-slate-700 text-slate-500 transition-all"><i class="fa-solid fa-user-plus mr-1 text-green-500"></i>Follows</button>
+        <button onclick="setFilter('mention',this)" class="filter-btn text-xs font-semibold px-3 py-1.5 rounded-full border border-slate-200 dark:border-slate-700 text-slate-500 transition-all"><i class="fa-solid fa-at mr-1 text-purple-500"></i>Mentions</button>
       </div>
     </div>
 
@@ -195,6 +196,7 @@
     if(t==='post_approved')  return {cls:'ti-follow',  icon:'fa-circle-check'};
     if(t==='post_rejected')  return {cls:'ti-like',    icon:'fa-circle-xmark'};
     if(t==='profile_view')   return {cls:'ti-follow',  icon:'fa-eye'};
+    if(t==='mention')        return {cls:'ti-comment', icon:'fa-at'};
     if(t==='revision_approved') return {cls:'ti-follow', icon:'fa-pen-to-square'};
     if(t==='revision_rejected') return {cls:'ti-like',   icon:'fa-circle-xmark'};
     return {cls:'ti-comment', icon:'fa-bell'};
@@ -219,6 +221,7 @@
     if(n.type==='post_rejected')  return n.message || 'Your post was removed';
     if(n.type==='revision_approved'||n.type==='revision_rejected') return escHtml(n.message||'Update on your correction request');
     if(n.type==='profile_view')   return `<strong>${name}</strong> viewed your profile`;
+    if(n.type==='mention')        return `<strong>${name}</strong> ${escHtml(n.message||'mentioned you in a post')}`;
     return n.message||'New notification';
   }
   function notifLink(n){
