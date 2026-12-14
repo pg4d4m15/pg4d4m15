@@ -2845,7 +2845,7 @@ function deleteDbArchiveById(id) {
 }
 
 module.exports = {
-  db, liveDb, runWithDb, genId,
+  db, liveDb, runWithDb, genId, archiveRegistryDb,
   // User
   users, findUserByEmail, findUserById, findUserByUsername, findUserByPhone,
   createUser, updateUser,
