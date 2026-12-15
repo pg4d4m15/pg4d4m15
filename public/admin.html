@@ -15,6 +15,7 @@
   <script src="/socket.io/socket.io.js"></script>
   <link rel="stylesheet" href="/css/app.css"/>
   <script src="/js/dialog.js"></script>
+  <script src="/js/presence.js"></script>
   <script>tailwind.config={darkMode:'class',theme:{extend:{fontFamily:{display:['Sora','sans-serif'],sans:['DM Sans','sans-serif']},colors:{brand:{50:'#eef6ff',100:'#d9ecff',400:'#4da6ff',500:'#1a8cff',600:'#0070e0',700:'#005bb5'}}}}}</script>
   <style>
     body{display:flex;min-height:100vh;}
@@ -93,6 +94,7 @@
     <div class="nav-item" id="nav-registrations" onclick="showTab('registrations')"><i class="fa-solid fa-user-plus w-4"></i>Applications <span id="reg-badge" class="ml-auto text-xs bg-red-500 text-white rounded-full px-1.5 py-0.5 hidden">0</span></div>
     <div class="nav-item" id="nav-dormitory" onclick="showTab('dormitory')"><i class="fa-solid fa-door-open w-4"></i>Room Management</div>
     <div class="nav-item" id="nav-users" onclick="showTab('users')"><i class="fa-solid fa-users w-4"></i>Residents</div>
+    <div class="nav-item" id="nav-hardcopy" onclick="showTab('hardcopy')"><i class="fa-solid fa-clipboard-check w-4"></i>Hard Copy Checklist</div>
     <div class="nav-item" id="nav-billing" onclick="showTab('billing')"><i class="fa-solid fa-peso-sign w-4"></i>Billing</div>
     <div class="nav-item" id="nav-maintenance" onclick="showTab('maintenance')"><i class="fa-solid fa-screwdriver-wrench w-4"></i>Maintenance <span id="maint-badge" class="ml-auto text-xs bg-orange-500 text-white rounded-full px-1.5 py-0.5 hidden">0</span></div>
     <div class="nav-item" id="nav-revisions" onclick="showTab('revisions')"><i class="fa-solid fa-pen-to-square w-4"></i>Revision Requests <span id="rev-badge" class="ml-auto text-xs bg-violet-500 text-white rounded-full px-1.5 py-0.5 hidden">0</span></div>
@@ -516,6 +518,7 @@
         <p class="text-[10px] font-semibold uppercase tracking-wider opacity-70">Residents</p>
         <p id="um-total-residents" class="text-2xl font-extrabold mt-0.5">—</p>
         <p id="um-residents-cap" class="text-xs opacity-60 mt-0.5">of — beds</p>
+        <p id="um-online-pill" class="text-[11px] mt-1 font-semibold"><span class="inline-block w-2 h-2 rounded-full bg-green-300 mr-1"></span><span id="um-online-count">0</span> online now</p>
         <p id="um-unassigned-pill" class="hidden text-[10px] bg-red-400/80 text-white px-1.5 py-0.5 rounded-full mt-1 inline-block font-bold">— unassigned</p>
       </div>
       <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 p-4">
@@ -801,6 +804,47 @@
   </div>
 
   <!-- ═══ BILLING ═══ -->
+  <!-- ═══ HARD COPY REQUIREMENTS CHECKLIST ═══ -->
+  <div id="tab-hardcopy" class="tab-content">
+    <div class="flex flex-wrap items-start justify-between gap-3 mb-4">
+      <div>
+        <h2 class="font-display font-bold text-xl text-slate-800 dark:text-slate-100">Hard Copy Checklist</h2>
+        <p class="text-sm text-slate-500 dark:text-slate-400">Tick each requirement once the paper copy is received. Residents with missing items can be emailed a reminder.</p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <button onclick="toggleHcManage()" class="min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-semibold text-slate-600 dark:text-slate-200"><i class="fa-solid fa-list-check mr-1.5"></i>Requirements</button>
+        <button id="hc-remind-all" onclick="remindHardcopy(null)" class="min-h-[44px] px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-semibold disabled:opacity-50"><i class="fa-solid fa-envelope mr-1.5"></i><span id="hc-remind-all-label">Email reminders</span></button>
+      </div>
+    </div>
+
+    <div id="hc-manage" class="hidden bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 p-4 mb-4">
+      <p class="text-sm font-semibold text-slate-700 dark:text-slate-200 mb-2">Manage requirements</p>
+      <div id="hc-manage-list" class="space-y-2 mb-3"></div>
+      <div class="flex gap-2">
+        <input id="hc-new-label" type="text" maxlength="120" placeholder="New requirement, e.g. Barangay Clearance" class="flex-1 min-w-0 min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-base text-slate-800 dark:text-slate-100" onkeydown="if(event.key==='Enter')addHcRequirement()"/>
+        <button onclick="addHcRequirement()" class="min-h-[44px] px-4 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold">Add</button>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-3 gap-3 mb-4">
+      <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 p-3"><p class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Residents</p><p id="hc-stat-total" class="text-2xl font-extrabold text-slate-800 dark:text-slate-100">—</p></div>
+      <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 p-3"><p class="text-[10px] font-bold text-green-600 uppercase tracking-wider">Complete</p><p id="hc-stat-done" class="text-2xl font-extrabold text-green-600">—</p></div>
+      <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 p-3"><p class="text-[10px] font-bold text-red-500 uppercase tracking-wider">Incomplete</p><p id="hc-stat-missing" class="text-2xl font-extrabold text-red-500">—</p></div>
+    </div>
+
+    <div class="flex flex-wrap gap-2 mb-3">
+      <input id="hc-search" type="search" placeholder="Search resident…" oninput="renderHardcopy()" class="flex-1 min-w-[160px] min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-base text-slate-800 dark:text-slate-100"/>
+      <select id="hc-filter" onchange="renderHardcopy()" class="min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-base text-slate-700 dark:text-slate-100">
+        <option value="all">All residents</option><option value="incomplete" selected>Incomplete only</option><option value="complete">Complete only</option>
+      </select>
+    </div>
+
+    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 overflow-x-auto" style="-webkit-overflow-scrolling:touch">
+      <table class="w-full text-sm" id="hc-table"></table>
+    </div>
+    <p class="text-xs text-slate-400 mt-2">Status uses a check mark and text as well as colour. Swipe sideways on a phone to see every requirement.</p>
+  </div>
+
   <div id="tab-billing" class="tab-content">
     <div class="flex items-center justify-between mb-6 flex-wrap gap-3">
       <div>
@@ -1639,6 +1683,22 @@
       </div>
     </div>
 
+    <!-- Automatic backups -->
+    <div class="mt-6 max-w-3xl bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 p-4 sm:p-6">
+      <div class="flex flex-wrap items-start justify-between gap-3 mb-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-10 h-10 rounded-xl bg-brand-100 dark:bg-brand-950/40 flex items-center justify-center flex-shrink-0"><i class="fa-solid fa-clock-rotate-left text-brand-600"></i></div>
+          <div class="min-w-0">
+            <h2 class="font-bold text-slate-800 dark:text-slate-100">Automatic Backups</h2>
+            <p id="ab-status" class="text-xs text-slate-400">Loading…</p>
+          </div>
+        </div>
+        <button id="ab-run-btn" onclick="runAutoBackupNow()" class="min-h-[44px] px-4 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold disabled:opacity-50"><i class="fa-solid fa-cloud-arrow-up mr-1.5"></i>Back up now</button>
+      </div>
+      <div id="ab-list" class="divide-y divide-slate-100 dark:divide-slate-800"></div>
+      <p class="text-xs text-slate-400 mt-3">Saved every day after 2:00 AM (Philippine time) as a private compressed copy in cloud storage, plus the newest 3 on the server. Downloads are plain <code class="bg-slate-100 dark:bg-slate-800 px-1 rounded">.db</code> files that work with Restore Backup.</p>
+    </div>
+
     <div class="mt-6 bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/40 rounded-2xl p-4 max-w-3xl">
       <p class="text-xs text-amber-800 dark:text-amber-300 font-semibold flex items-center gap-2 mb-1"><i class="fa-solid fa-triangle-exclamation"></i>Important notes</p>
       <ul class="text-xs text-amber-700 dark:text-amber-400 space-y-1 list-disc list-inside">
@@ -2216,6 +2276,170 @@
   }
   function setLoading(el){if(el)el.innerHTML='<div class="flex justify-center py-12"><div class="w-8 h-8 border-2 border-brand-500 border-t-transparent rounded-full animate-spin"></div></div>';}
 
+
+  // ── Presence (online / last active) ───────────────────────────────
+  function _presenceLine(id){
+    const st=Presence.state[id]; const online=!!(st&&st.online);
+    return `<p class="text-[11px] mt-0.5 ${online?'text-green-600 dark:text-green-400 font-semibold':'text-slate-400'}"><span data-presence-dot="${escHtml(id)}" class="${online?'':'hidden '}inline-block w-2 h-2 rounded-full bg-green-500 mr-1"></span><span data-presence-id="${escHtml(id)}">${escHtml(st?Presence.label(st.online,st.lastSeenAt):'')}</span></p>`;
+  }
+  function updatePresenceUI(){
+    Presence.refresh(document);
+    document.querySelectorAll('[data-presence-id]').forEach(el=>{
+      const on=el.getAttribute('data-online')==='1';
+      if(el.parentElement){ el.parentElement.classList.toggle('text-green-600',on); el.parentElement.classList.toggle('font-semibold',on); el.parentElement.classList.toggle('text-slate-400',!on); }
+    });
+    let n=0; Object.keys(Presence.state).forEach(id=>{ if(Presence.state[id].online && !_adminIds.has(id)) n++; });
+    const c=document.getElementById('um-online-count'); if(c)c.textContent=n;
+  }
+  const _adminIds=new Set();
+  async function loadAdminPresence(){
+    try{
+      const r=await fetch('/api/admin/presence',{cache:'no-store'}); if(!r.ok)return;
+      const d=await r.json();
+      d.users.forEach(u=>{ Presence.set(u.id,u.online,u.lastSeenAt); if(u.role==='admin'||u.role==='superadmin')_adminIds.add(u.id); });
+      updatePresenceUI();
+    }catch(e){ console.warn('[presence] admin load failed',e); }
+  }
+  setInterval(()=>{ if(!document.hidden) updatePresenceUI(); },30000);
+
+  // ── Hard Copy Checklist ───────────────────────────────────────────
+  let _hc={requirements:[],residents:[]};
+  async function loadHardcopy(){
+    const t=document.getElementById('hc-table'); if(t&&!_hc.residents.length)t.innerHTML='<tbody><tr><td class="px-4 py-8 text-center text-slate-400">Loading…</td></tr></tbody>';
+    try{
+      const r=await fetch('/api/admin/hardcopy',{cache:'no-store'}); if(!r.ok)throw new Error('HTTP '+r.status);
+      _hc=await r.json(); renderHardcopy(); renderHcManage();
+    }catch(e){ console.error('[hardcopy] load failed',e); toast('Could not load the checklist. Check your connection and try again.','error'); }
+  }
+  const _hcActive=()=>_hc.requirements.filter(q=>q.isActive);
+  const _hcMissing=(r)=>_hcActive().filter(q=>!r.received[q.id]);
+  function renderHardcopy(){
+    const t=document.getElementById('hc-table'); if(!t)return;
+    const reqs=_hcActive();
+    const done=_hc.residents.filter(r=>!_hcMissing(r).length).length;
+    const _s=(id,v)=>{const e=document.getElementById(id); if(e)e.textContent=v;};
+    _s('hc-stat-total',_hc.residents.length); _s('hc-stat-done',done); _s('hc-stat-missing',_hc.residents.length-done);
+    const btn=document.getElementById('hc-remind-all'); const miss=_hc.residents.length-done;
+    if(btn)btn.disabled=!miss||!reqs.length; _s('hc-remind-all-label',miss?`Email reminders (${miss})`:'Email reminders');
+    const q=(document.getElementById('hc-search')?.value||'').toLowerCase().trim();
+    const f=document.getElementById('hc-filter')?.value||'all';
+    const rows=_hc.residents.filter(r=>{
+      const m=_hcMissing(r).length;
+      if(f==='incomplete'&&!m)return false; if(f==='complete'&&m)return false;
+      return !q||`${r.firstName} ${r.lastName} ${r.email}`.toLowerCase().includes(q);
+    });
+    const head=`<thead><tr class="text-left text-xs text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+      <th class="px-3 py-3 font-semibold sticky left-0 bg-white dark:bg-slate-900 z-10 min-w-[170px]">Resident</th>
+      ${reqs.map(x=>`<th class="px-2 py-3 font-semibold text-center min-w-[96px]">${escHtml(x.label)}</th>`).join('')}
+      <th class="px-3 py-3 font-semibold text-center">Status</th><th class="px-3 py-3 font-semibold text-center">Email</th></tr></thead>`;
+    if(!reqs.length){t.innerHTML=head+'<tbody><tr><td class="px-4 py-8 text-center text-slate-400">No active requirements. Use "Requirements" to add some.</td></tr></tbody>';return;}
+    if(!rows.length){t.innerHTML=head+`<tbody><tr><td colspan="${reqs.length+3}" class="px-4 py-8 text-center text-slate-400">${_hc.residents.length?'No residents match.':'No residents yet.'}</td></tr></tbody>`;return;}
+    t.innerHTML=head+'<tbody>'+rows.map(r=>{
+      const m=_hcMissing(r).length;
+      const name=`${escHtml(r.lastName)}, ${escHtml(r.firstName)}`;
+      const cells=reqs.map(x=>{
+        const got=r.received[x.id];
+        const tip=got?`Received ${new Date(got.at.replace(' ','T')+'Z').toLocaleDateString('en-PH',{timeZone:PH_TZ,month:'short',day:'numeric',year:'numeric'})}`:'Not received';
+        return `<td class="px-2 py-1 text-center"><button type="button" onclick="toggleHardcopy('${escJS(r.id)}','${escJS(x.id)}',${got?'false':'true'})" title="${escHtml(tip)}" aria-label="${escHtml(x.label)} for ${name}: ${got?'received':'not received'}. Tap to change." aria-pressed="${got?'true':'false'}"
+          class="min-w-[44px] min-h-[44px] rounded-xl border text-xs font-bold ${got?'bg-green-50 dark:bg-green-950/40 border-green-300 dark:border-green-800 text-green-700 dark:text-green-400':'bg-red-50 dark:bg-red-950/30 border-red-200 dark:border-red-900 text-red-500'}">${got?'<i class="fa-solid fa-check"></i>':'<i class="fa-solid fa-xmark"></i>'}</button></td>`;
+      }).join('');
+      return `<tr class="border-t border-slate-50 dark:border-slate-800"><td class="px-3 py-2 sticky left-0 bg-white dark:bg-slate-900 z-10"><p class="font-semibold text-slate-800 dark:text-slate-100 truncate max-w-[200px]">${name}</p><p class="text-[11px] text-slate-400 truncate max-w-[200px]">${r.roomNumber?`Room ${escHtml(String(r.roomNumber))}${r.bedNumber?' · Bed '+escHtml(String(r.bedNumber)):''}`:'No room yet'}</p></td>${cells}
+        <td class="px-3 py-2 text-center whitespace-nowrap">${m?`<span class="text-xs font-bold text-red-500">${m} missing</span>`:'<span class="text-xs font-bold text-green-600"><i class="fa-solid fa-circle-check mr-1"></i>Complete</span>'}</td>
+        <td class="px-3 py-2 text-center">${m?`<button type="button" onclick="remindHardcopy('${escJS(r.id)}')" class="min-w-[44px] min-h-[44px] rounded-xl text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/30" title="Email reminder to ${name}" aria-label="Email reminder to ${name}"><i class="fa-solid fa-envelope"></i></button>`:'<span class="text-slate-300">—</span>'}</td></tr>`;
+    }).join('')+'</tbody>';
+  }
+  async function toggleHardcopy(userId,reqId,received){
+    const res=_hc.residents.find(r=>r.id===userId); if(!res)return;
+    const prev=res.received[reqId];
+    if(received)res.received[reqId]={at:new Date().toISOString().slice(0,19).replace('T',' '),by:'',note:''}; else delete res.received[reqId];
+    renderHardcopy();
+    try{
+      const r=await fetch(`/api/admin/hardcopy/${encodeURIComponent(userId)}/${encodeURIComponent(reqId)}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({received})});
+      if(!r.ok)throw new Error('HTTP '+r.status);
+      const d=await r.json(); if(d.received)res.received[reqId]=d.received; else delete res.received[reqId]; renderHardcopy();
+    }catch(e){ if(prev)res.received[reqId]=prev; else delete res.received[reqId]; renderHardcopy(); toast('Could not save. Check your connection and try again.','error'); }
+  }
+  async function remindHardcopy(userId){
+    const targets=userId?_hc.residents.filter(r=>r.id===userId):_hc.residents.filter(r=>_hcMissing(r).length);
+    if(!targets.length)return;
+    const who=userId?`${targets[0].firstName} ${targets[0].lastName}`:`${targets.length} resident${targets.length===1?'':'s'}`;
+    if(!await damisConfirm(`Send an email listing the missing hard copy requirements to ${who}?`,{title:'Send reminder?',confirmText:'Send email'}))return;
+    const btn=document.getElementById('hc-remind-all'); if(btn)btn.disabled=true;
+    try{
+      const r=await fetch('/api/admin/hardcopy/remind',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(userId?{userIds:[userId]}:{})});
+      const d=await r.json(); if(!r.ok)throw new Error(d.error||('HTTP '+r.status));
+      toast(`Reminders sent: ${d.sent}${d.failed?` · failed: ${d.failed}`:''}${d.skipped?` · not sent (limit): ${d.skipped}`:''}`,d.failed?'error':'success');
+    }catch(e){ toast(e.message||'Could not send reminders.','error'); }
+    finally{ renderHardcopy(); }
+  }
+  function toggleHcManage(){ document.getElementById('hc-manage')?.classList.toggle('hidden'); renderHcManage(); }
+  function renderHcManage(){
+    const el=document.getElementById('hc-manage-list'); if(!el)return;
+    el.innerHTML=_hc.requirements.map(q=>`<div class="flex items-center gap-2">
+      <span class="flex-1 min-w-0 text-sm ${q.isActive?'text-slate-800 dark:text-slate-100':'text-slate-400 line-through'} truncate">${escHtml(q.label)}</span>
+      <button type="button" onclick="renameHcRequirement('${escJS(q.id)}')" class="min-h-[44px] px-3 rounded-xl text-xs font-semibold text-brand-600 hover:bg-brand-50 dark:hover:bg-slate-800">Rename</button>
+      <button type="button" onclick="setHcActive('${escJS(q.id)}',${q.isActive?'false':'true'})" class="min-h-[44px] px-3 rounded-xl text-xs font-semibold ${q.isActive?'text-slate-500':'text-green-600'} hover:bg-slate-50 dark:hover:bg-slate-800">${q.isActive?'Hide':'Show'}</button></div>`).join('')||'<p class="text-xs text-slate-400">No requirements yet.</p>';
+  }
+  async function _hcReq(url,method,body){
+    const r=await fetch(url,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const d=await r.json().catch(()=>({})); if(!r.ok)throw new Error(d.error||('HTTP '+r.status));
+    _hc.requirements=d.requirements; renderHardcopy(); renderHcManage();
+  }
+  async function addHcRequirement(){
+    const i=document.getElementById('hc-new-label'); const label=(i.value||'').trim(); if(!label)return;
+    try{ await _hcReq('/api/admin/hardcopy/requirements','POST',{label}); i.value=''; }catch(e){ toast(e.message,'error'); }
+  }
+  async function renameHcRequirement(id){
+    const q=_hc.requirements.find(x=>x.id===id); if(!q)return;
+    const label=await damisPrompt('New name for this requirement',{title:'Rename requirement',defaultValue:q.label,maxLength:120}); if(!label||!label.trim())return;
+    try{ await _hcReq('/api/admin/hardcopy/requirements/'+encodeURIComponent(id),'PUT',{label:label.trim()}); }catch(e){ toast(e.message,'error'); }
+  }
+  async function setHcActive(id,isActive){
+    try{ await _hcReq('/api/admin/hardcopy/requirements/'+encodeURIComponent(id),'PUT',{isActive}); }catch(e){ toast(e.message,'error'); }
+  }
+
+
+  // ── Automatic backups ─────────────────────────────────────────────
+  function _abAgo(iso){
+    if(!iso)return 'never';
+    const m=Math.floor((Date.now()-Date.parse(iso))/60000);
+    if(m<1)return 'just now'; if(m<60)return m+' min ago';
+    const h=Math.floor(m/60); if(h<24)return h+' h ago';
+    return Math.floor(h/24)+' day(s) ago';
+  }
+  function _abSize(b){ return b>=1048576?(b/1048576).toFixed(2)+' MB':Math.max(1,Math.round(b/1024))+' KB'; }
+  function renderAutoBackups(d){
+    const st=document.getElementById('ab-status'), list=document.getElementById('ab-list'), btn=document.getElementById('ab-run-btn');
+    if(!st||!list)return;
+    if(btn)btn.disabled=!!d.running;
+    if(!d.enabled){ st.innerHTML='<span class="text-red-500 font-semibold">Automatic backups are turned off (BACKUP_ENABLED=0).</span>'; }
+    else if(d.stale){ st.innerHTML=`<span class="text-red-500 font-semibold"><i class="fa-solid fa-triangle-exclamation mr-1"></i>No successful cloud backup in the last 36 hours (last: ${_abAgo(d.lastOkAt)}). Tap "Back up now" and check the server logs.</span>`; }
+    else { st.innerHTML=`<span class="text-green-600 font-semibold"><i class="fa-solid fa-circle-check mr-1"></i>Last good backup: ${_abAgo(d.lastOkAt)}</span>${d.cloud?'':' · <span class="text-amber-600 font-semibold">server only (no cloud storage set up)</span>'}`; }
+    list.innerHTML=(d.backups||[]).map(b=>{
+      const when=b.createdAt?new Date(b.createdAt).toLocaleString('en-PH',{timeZone:PH_TZ,month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'}):'—';
+      const badge=b.status==='ok'?'<span class="text-green-600"><i class="fa-solid fa-cloud mr-1"></i>Cloud + server</span>'
+        :b.status==='local_only'?'<span class="text-amber-600"><i class="fa-solid fa-triangle-exclamation mr-1"></i>Server only</span>'
+        :'<span class="text-red-500"><i class="fa-solid fa-circle-xmark mr-1"></i>Failed</span>';
+      const dl=b.status!=='failed'&&b.downloadable?`<a href="/api/admin/auto-backups/${encodeURIComponent(b.id)}/download" class="min-h-[44px] px-3 inline-flex items-center rounded-xl text-xs font-semibold text-brand-600 hover:bg-brand-50 dark:hover:bg-slate-800"><i class="fa-solid fa-download mr-1.5"></i>Download</a>`:'';
+      return `<div class="flex flex-wrap items-center justify-between gap-2 py-2"><div class="min-w-0"><p class="text-sm font-semibold text-slate-800 dark:text-slate-100">${escHtml(when)}</p>
+        <p class="text-xs text-slate-400">${badge}${b.status!=='failed'?` · ${_abSize(b.sizeBytes)} · ${b.userCount} users`:''} · ${escHtml(b.reason||'')}</p>
+        ${b.error?`<p class="text-xs text-red-500 break-words">${escHtml(b.error)}</p>`:''}</div>${dl}</div>`;
+    }).join('')||'<p class="text-sm text-slate-400 py-3">No backups yet. The first one runs a couple of minutes after the server starts.</p>';
+  }
+  async function loadAutoBackups(){
+    try{ const r=await fetch('/api/admin/auto-backups',{cache:'no-store'}); if(!r.ok)throw new Error('HTTP '+r.status); renderAutoBackups(await r.json()); }
+    catch(e){ const st=document.getElementById('ab-status'); if(st)st.textContent='Could not load backup status.'; console.warn('[auto-backup] load failed',e); }
+  }
+  async function runAutoBackupNow(){
+    const btn=document.getElementById('ab-run-btn'); if(btn){btn.disabled=true;btn.innerHTML='<i class="fa-solid fa-spinner animate-spin mr-1.5"></i>Backing up…';}
+    try{
+      const r=await fetch('/api/admin/auto-backups/run',{method:'POST'}); const d=await r.json();
+      if(!r.ok)throw new Error(d.error||('HTTP '+r.status));
+      renderAutoBackups(d); toast('Backup saved.','success');
+    }catch(e){ toast(e.message||'Backup failed.','error'); loadAutoBackups(); }
+    finally{ if(btn){btn.disabled=false;btn.innerHTML='<i class="fa-solid fa-cloud-arrow-up mr-1.5"></i>Back up now';} }
+  }
+
   // ── Tabs ─────────────────────────────────────────
   function showTab(tab){
     document.querySelectorAll('.tab-content').forEach(t=>t.classList.remove('active'));
@@ -2235,6 +2459,7 @@
     else if(tab==='posts-pending')loadPendingPosts();
     else if(tab==='posts-all')loadAllPosts();
     else if(tab==='users'){ loadSemesterSettings(); filterUsers(document.getElementById('user-filter')?.value||''); }
+    else if(tab==='hardcopy')loadHardcopy();
     else if(tab==='logs')loadLogs();
     else if(tab==='dormitory')loadDormRooms();
     else if(tab==='billing'){ initBillingMonth(); loadBilling(); loadGcashSettings(); }
@@ -2242,7 +2467,7 @@
     else if(tab==='revisions')openRevisionsTab();
     else if(tab==='incidents'){ loadIncidentStats(); loadIncidents(); }
     else if(tab==='utility'){ initUtilityMonth(); loadUtility(); loadUtilityChart(); }
-    else if(tab==='backup'){ /* static page, no load needed */ }
+    else if(tab==='backup'){ loadAutoBackups(); }
     else if(tab==='db-archives')loadDbArchives();
     else if(tab==='announcements')loadAnnouncements();
   }
@@ -2505,31 +2730,27 @@
       el.innerHTML = '<p class="text-xs text-slate-400 text-center py-4">No resident data yet.</p>';
       return;
     }
-    // Parse municipality from permanentAddress
+    // Parse municipality from permanentAddress (same parser as the Residents panel)
     const muniMap = {};
     residents.forEach(u => {
-      const addr = u.permanentAddress || u.presentAddress || '';
-      const parts = addr.split(',').map(s => s.trim()).filter(Boolean);
-      let muni = parts.length >= 2 ? parts[1] : (parts[0] || 'Unknown');
-      muni = muni.replace(/^City of\s+/i, '').replace(/^Municipality of\s+/i, '').trim() || 'Unknown';
+      const muni = municipalityFrom(u.permanentAddress || u.presentAddress || u.permanent_address || u.present_address || '');
       muniMap[muni] = (muniMap[muni] || 0) + 1;
     });
     const sorted   = Object.entries(muniMap).sort((a, b) => b[1] - a[1]);
     const maxCount = sorted[0]?.[1] || 1;
     const total    = residents.length;
-    // Colour palette cycles through brand palette
-    const COLOURS  = ['#6366f1','#f59e0b','#10b981','#ef4444','#8b5cf6','#3b82f6','#ec4899'];
-    el.innerHTML = sorted.slice(0, 8).map(([muni, cnt], i) => {
+    el.innerHTML = sorted.slice(0, 8).map(([muni, cnt]) => {
       const pct  = Math.round((cnt / maxCount) * 100);
       const share= Math.round((cnt / total)    * 100);
-      const col  = COLOURS[i % COLOURS.length];
-      return `<div class="flex items-center gap-2">
-        <span class="text-[10px] text-slate-500 dark:text-slate-400 truncate w-[80px] flex-shrink-0">${escHtml(muni)}</span>
-        <div class="flex-1 h-2 bg-slate-100 dark:bg-slate-700 rounded-full overflow-hidden">
+      const col  = muniColor(muni);
+      return `<div class="flex items-center gap-2 min-h-[24px]">
+        <span class="w-2.5 h-2.5 rounded-full flex-shrink-0 ring-1 ring-black/10" style="background:${col}"></span>
+        <span class="text-[11px] text-slate-600 dark:text-slate-300 truncate w-[84px] flex-shrink-0">${escHtml(muni)}</span>
+        <div class="flex-1 h-2.5 bg-slate-100 dark:bg-slate-700 rounded-full overflow-hidden">
           <div class="h-full rounded-full transition-all" style="width:${pct}%;background:${col}"></div>
         </div>
-        <span class="text-[10px] font-bold text-slate-600 dark:text-slate-300 w-5 text-right flex-shrink-0">${cnt}</span>
-        <span class="text-[10px] text-slate-400 w-7 text-right flex-shrink-0">${share}%</span>
+        <span class="text-[11px] font-bold text-slate-600 dark:text-slate-300 w-6 text-right flex-shrink-0">${cnt}</span>
+        <span class="text-[11px] text-slate-400 w-8 text-right flex-shrink-0">${share}%</span>
       </div>`;
     }).join('');
     console.log(`[DormDash] Municipality chart rendered: ${sorted.length} distinct municipalities`);
@@ -2569,6 +2790,12 @@
     socket.emit('join',currentUser.id);
     socket.emit('join-admin',currentUser.id); // join admin broadcast room
     socket.on('new-notification',()=>{refreshAll();});
+    // Presence (verified-admin room): live online / last-active for every resident
+    socket.emit('join-presence-admin');
+    socket.on('presence:update',(p)=>{ Presence.set(p.userId,p.online,p.lastSeenAt); updatePresenceUI(); });
+    socket.on('connect',()=>{ socket.emit('join-presence-admin'); loadAdminPresence(); });
+    loadAdminPresence();
+    setInterval(()=>{ if(!document.hidden) loadAdminPresence(); },120000); // safety resync (missed events on flaky mobile data)
     socket.on('new-registration',(data)=>{
       updateRegBadge(1);
       toast(data.resubmission ? `Corrected application resubmitted: @${data.username}` : `New registration: @${data.username}`, 'info');
@@ -4214,6 +4441,26 @@
     return muni || '—';
   }
 
+  // ── Official municipality colours of Aurora ─────────────────────────────
+  // Function declaration (hoisted) so the dashboard + Residents panels can both use it.
+  // Colour is never the only cue: every bar/chip also shows the municipality name.
+  function muniColor(name) {
+    const MAP = {
+      'baler':        '#dc2626', // Red
+      'casiguran':    '#facc15', // Yellow
+      'dilasag':      '#86efac', // Light green
+      'dinalungan':   '#800000', // Maroon
+      'dingalan':     '#14b8a6', // Blue green (teal)
+      'dipaculao':    '#2563eb', // Blue
+      'maria aurora': '#16a34a', // Green
+      'san luis':     '#38bdf8'  // Light blue
+    };
+    const key = String(name || '').toLowerCase()
+      .replace(/^city of\s+/, '').replace(/^municipality of\s+/, '')
+      .replace(/\s*\(.*?\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+    return MAP[key] || '#94a3b8'; // slate for anything outside Aurora / unknown
+  }
+
   // DiCaDi = Dinalungan, Casiguran, Dilasag — priority municipalities closest to the dorm
   const DICADI = ['Dinalungan','Casiguran','Dilasag'];
   function isDiCaDi(addr) {
@@ -4504,15 +4751,21 @@
     const sorted = Object.entries(muniMap).sort((a,b) => b[1]-a[1]);
     const topEl  = document.getElementById('um-top-municipality');
     const listEl = document.getElementById('um-municipality-list');
-    if(topEl) topEl.textContent = sorted[0]?.[0] || '—';
+    if(topEl) {
+      const topName = sorted[0]?.[0] || '—';
+      topEl.innerHTML = sorted[0]
+        ? `<span class="inline-block w-2.5 h-2.5 rounded-full mr-1.5 align-middle ring-1 ring-black/10" style="background:${muniColor(topName)}"></span>${escHtml(topName)}`
+        : '—';
+    }
     const maxCount = sorted[0]?.[1] || 1;
     if(listEl) {
       listEl.innerHTML = sorted.slice(0, 5).map(([muni, cnt]) => {
         const pct = Math.round((cnt / maxCount) * 100);
+        const col = muniColor(muni);
         return `<div class="flex items-center gap-1.5 mt-1">
           <span class="text-[10px] text-slate-500 dark:text-slate-400 truncate w-[90px] flex-shrink-0">${escHtml(muni)}</span>
           <div class="flex-1 h-1.5 bg-slate-100 dark:bg-slate-700 rounded-full overflow-hidden">
-            <div class="h-full bg-brand-400 rounded-full" style="width:${pct}%"></div>
+            <div class="h-full rounded-full" style="width:${pct}%;background:${col}"></div>
           </div>
           <span class="text-[10px] font-bold text-slate-600 dark:text-slate-300 w-4 text-right flex-shrink-0">${cnt}</span>
         </div>`;
@@ -4569,7 +4822,7 @@
         : `<span class="text-xs text-slate-300 dark:text-slate-600">—</span>`;
 
       return `<tr class="border-b border-slate-50 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors" id="user-row-${u.id}">
-        <td class="px-4 py-3"><div class="flex items-center gap-3"><img src="${av}" class="w-8 h-8 rounded-full object-cover flex-shrink-0" onerror="this.src='${avatarUrl(u.firstName,u.lastName)}'"/><div><p class="font-semibold text-sm text-slate-800 dark:text-slate-100">${surnameFirst}${roleTag}${activeTag}${rejectedTag}</p><a href="/profile.html?u=${escHtml(u.username)}" target="_blank" class="text-xs text-brand-500 hover:underline">@${escHtml(u.username)}</a></div></div></td>
+        <td class="px-4 py-3"><div class="flex items-center gap-3"><img src="${av}" class="w-8 h-8 rounded-full object-cover flex-shrink-0" onerror="this.src='${avatarUrl(u.firstName,u.lastName)}'"/><div><p class="font-semibold text-sm text-slate-800 dark:text-slate-100">${surnameFirst}${roleTag}${activeTag}${rejectedTag}</p><a href="/profile.html?u=${escHtml(u.username)}" target="_blank" class="text-xs text-brand-500 hover:underline">@${escHtml(u.username)}</a>${_presenceLine(u.id)}</div></div></td>
         <td class="px-4 py-3">${roomStr}</td>
         <td class="px-4 py-3">${muniCell}</td>
         <td class="px-4 py-3">${yrCell}</td>
@@ -8309,7 +8562,6 @@
         <td class="px-4 py-3 max-w-[200px]">
           <p class="text-sm font-semibold text-slate-800 dark:text-slate-100 truncate">${escHtml(rep.title)}</p>
           <p class="text-xs text-slate-400 line-clamp-2">${escHtml(rep.description)}</p>
-          ${(rep.mentions && rep.mentions.length) ? `<p class="text-xs text-red-500 dark:text-red-400 mt-0.5 font-medium break-words" title="Residents named with @ by the reporter"><i class="fa-solid fa-at mr-1"></i>Mentioned: ${rep.mentions.map(m => escHtml(m.name || m.username)).join(', ')}</p>` : ''}
           ${rep.location ? `<p class="text-xs text-slate-400 mt-0.5"><i class="fa-solid fa-location-dot mr-1"></i>${escHtml(rep.location)}</p>` : ''}
           ${rep.admin_note ? `<p class="text-xs text-brand-600 mt-0.5 italic"><i class="fa-solid fa-note-sticky mr-1"></i>${escHtml(rep.admin_note)}</p>` : ''}
         </td>

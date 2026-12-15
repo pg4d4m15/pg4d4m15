@@ -390,6 +390,35 @@ migrate(`ALTER TABLE posts ADD COLUMN status TEXT DEFAULT 'approved'`);
 // account_status: 'pending'=awaiting approval, 'approved'=active, 'rejected'=declined
 // Existing users default to 'approved' so nothing breaks on upgrade
 migrate(`ALTER TABLE users ADD COLUMN account_status TEXT DEFAULT 'approved'`);
+
+// Presence ("Active now" / "Active 5m ago"). last_seen_at is an ISO UTC timestamp written when a
+// resident's last socket closes; show_active_status=0 lets a resident hide their activity from other residents.
+migrate(`ALTER TABLE users ADD COLUMN last_seen_at TEXT DEFAULT NULL`);
+migrate(`ALTER TABLE users ADD COLUMN show_active_status INTEGER DEFAULT 1`);
+
+// Hard-copy requirements checklist (admin-managed list + per-resident received flags). Additive + idempotent.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS hardcopy_requirements (
+    id         TEXT PRIMARY KEY,
+    label      TEXT NOT NULL,
+    sort_order INTEGER DEFAULT 0,
+    is_active  INTEGER DEFAULT 1,
+    created_at TEXT DEFAULT (datetime('now'))
+  );
+  CREATE TABLE IF NOT EXISTS hardcopy_submissions (
+    user_id        TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    requirement_id TEXT NOT NULL REFERENCES hardcopy_requirements(id) ON DELETE CASCADE,
+    received_at    TEXT DEFAULT (datetime('now')),
+    received_by    TEXT,
+    note           TEXT DEFAULT '',
+    PRIMARY KEY (user_id, requirement_id)
+  );
+`);
+// Starter list (admins can rename / add / hide in the UI). INSERT OR IGNORE: never overwrites or resurrects edits to these rows' labels.
+[['hc-application-form','Signed Application Form',1],['hc-cert-residency','Certificate of Residency',2],
+ ['hc-cert-low-income','Certificate of Low Income / Indigency',3],['hc-medical-cert','Medical Certificate',4],
+ ['hc-valid-id','Valid ID (photocopy)',5]].forEach(([id,label,ord]) =>
+  db.prepare('INSERT OR IGNORE INTO hardcopy_requirements (id,label,sort_order) VALUES (?,?,?)').run(id,label,ord));
 migrate(`ALTER TABLE rejected_registrations ADD COLUMN password_hash TEXT DEFAULT NULL`);
 migrate(`ALTER TABLE rejected_registrations ADD COLUMN cert_residency_url  TEXT DEFAULT ''`);
 migrate(`ALTER TABLE rejected_registrations ADD COLUMN cert_low_income_url TEXT DEFAULT ''`);
@@ -940,12 +969,11 @@ function getFeedPosts({ viewerId, page = 1, limit = 10 }) {
     FROM posts p
     JOIN users u ON p.user_id = u.id
     WHERE (p.user_id = ?
-       OR p.user_id IN (SELECT following_id FROM follows WHERE follower_id = ?)
-       OR p.id IN (SELECT post_id FROM post_mentions WHERE user_id = ?))   -- posts that @mention the viewer
+       OR p.user_id IN (SELECT following_id FROM follows WHERE follower_id = ?))
       AND (p.status = 'approved' OR p.status IS NULL)
     ORDER BY p.created_at DESC
     LIMIT ? OFFSET ?
-  `).all(viewerId, viewerId, viewerId, viewerId, limit, offset);
+  `).all(viewerId, viewerId, viewerId, limit, offset);
   return rows.map(formatPost);
 }
 
@@ -1673,23 +1701,10 @@ function getPendingPosts({ page = 1, limit = 20, forBulk = false } = {}) {
   return rows.map(formatPost);
 }
 
-// Called (after the current tick) whenever a post becomes 'approved', so @mentions are notified
-// at that moment. Registered by utils/mentions.js; a late-bound hook avoids a circular require.
-let _postApprovedHook = null;
-function setPostApprovedHook(fn) { _postApprovedHook = typeof fn === 'function' ? fn : null; }
-function firePostApproved(postId) {
-  if (!_postApprovedHook) return;
-  setImmediate(() => {
-    try { _postApprovedHook(postId); }
-    catch (e) { log.warn(`[db] post-approved hook failed for ${postId}: ${e.message}`); }
-  });
-}
-
 function moderatePost(postId, status, adminId, source = 'admin') {
   db.prepare(`UPDATE posts SET status = ?, moderated_by = ?, ai_reviewed_at = COALESCE(ai_reviewed_at, datetime('now')), updated_at = datetime('now') WHERE id = ?`)
     .run(status, source, postId);
   logAdminAction(adminId, `post_${status}`, 'post', postId, `Post ${status} by ${source}`);
-  if (status === 'approved') firePostApproved(postId);
 }
 
 // Mark a post as AI-reviewed without changing its status (used when verdict=review)
@@ -1835,9 +1850,7 @@ function unbanUser(userId, adminId) {
 
 // ── Post Status Management ───────────────────────────────────────
 function updatePostStatus(postId, status) {
-  const info = db.prepare("UPDATE posts SET status=? WHERE id=?").run(status, postId);
-  if (status === 'approved') firePostApproved(postId);
-  return info;
+  return db.prepare("UPDATE posts SET status=? WHERE id=?").run(status, postId);
 }
 
 // ── Timestamp UTC normalization ──────────────────────────────────
@@ -2369,28 +2382,6 @@ db.prepare(`CREATE TABLE IF NOT EXISTS incident_reports (
   resolved_at TEXT
 )`).run();
 
-// ── @mentions (see utils/mentions.js) ─────────────────────────────────────────
-// post_mentions: who has been notified about a post (also lets the feed show posts that
-// mention the viewer). incident_mentions: residents named in an incident report (admin-only view).
-// Both additive + idempotent (CREATE ... IF NOT EXISTS); schemaReconcile re-adds them after a restore.
-db.exec(`
-  CREATE TABLE IF NOT EXISTS post_mentions (
-    post_id    TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
-    user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    kind       TEXT NOT NULL DEFAULT 'direct',   -- direct | everyone | boys | girls
-    created_at TEXT DEFAULT (datetime('now')),
-    PRIMARY KEY (post_id, user_id)
-  );
-  CREATE INDEX IF NOT EXISTS idx_post_mentions_user ON post_mentions(user_id);
-  CREATE TABLE IF NOT EXISTS incident_mentions (
-    incident_id TEXT NOT NULL REFERENCES incident_reports(id) ON DELETE CASCADE,
-    user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    created_at  TEXT DEFAULT (datetime('now')),
-    PRIMARY KEY (incident_id, user_id)
-  );
-  CREATE INDEX IF NOT EXISTS idx_incident_mentions_user ON incident_mentions(user_id);
-`);
-
 // ── Utility Bills ─────────────────────────────────────────────────────────────
 db.prepare(`CREATE TABLE IF NOT EXISTS utility_bills (
   id          TEXT PRIMARY KEY,
@@ -2602,27 +2593,7 @@ function getIncidentReports({ status, userId, limit = 100, offset = 0 } = {}) {
   if (userId) { q += ' AND ir.user_id = ?'; params.push(userId); }
   q += " ORDER BY CASE ir.severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END, ir.created_at DESC LIMIT ? OFFSET ?";
   params.push(limit, offset);
-  const rows = db.prepare(q).all(...params);
-
-  // Residents named with "@" in each report's description (utils/mentions.js).
-  // try/catch: an old archive snapshot (admin "Set Active") has no incident_mentions table.
-  rows.forEach(r => { r.mentions = []; });
-  try {
-    if (rows.length) {
-      const byId = new Map(rows.map(r => [r.id, r]));
-      db.prepare(`
-        SELECT im.incident_id, u.username, u.first_name, u.last_name
-          FROM incident_mentions im JOIN users u ON u.id = im.user_id
-         WHERE im.incident_id IN (${rows.map(() => '?').join(',')})
-         ORDER BY u.first_name, u.last_name
-      `).all(...rows.map(r => r.id)).forEach(m => {
-        byId.get(m.incident_id)?.mentions.push({
-          username: m.username, name: `${m.first_name || ''} ${m.last_name || ''}`.trim(),
-        });
-      });
-    }
-  } catch (e) { /* table missing in an old snapshot — no chips */ }
-  return rows;
+  return db.prepare(q).all(...params);
 }
 
 function updateIncidentReport(id, { status, adminNote }) {
@@ -2874,7 +2845,7 @@ function deleteDbArchiveById(id) {
 }
 
 module.exports = {
-  db, liveDb, runWithDb, genId,
+  db, liveDb, runWithDb, genId, archiveRegistryDb,
   // User
   users, findUserByEmail, findUserById, findUserByUsername, findUserByPhone,
   createUser, updateUser,
@@ -2904,7 +2875,7 @@ module.exports = {
   getSetting,
   setSetting,
   toUTC,
-  updatePostStatus, setPostApprovedHook,
+  updatePostStatus,
   // Post Moderation
   getPendingPosts, moderatePost, markPostAiReviewed,
   logAiModerationAction, getAiModerationLog,
