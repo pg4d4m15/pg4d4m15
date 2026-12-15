@@ -52,6 +52,7 @@ const io         = new Server(httpServer);
 
 // Make io available inside routes via req.app.get('io')
 app.set('io', io);
+require('./utils/mentions').setIo(io); // deferred @mention notifications (post approved later) push live
 
 // ── Security headers ──────────────────────────────────
 // CSP was previously fully disabled (`contentSecurityPolicy: false`), which meant any
