@@ -4,6 +4,9 @@
  * What it does
  *   • Feed posts  — "@username" notifies that resident. Admins can also use the group
  *                   mentions @everyone, @boys and @girls (see GROUP_ROLES below).
+ *   • Comments    — same rules as posts: "@username" notifies that resident; admins can use
+ *                   @everyone / @boys / @girls too. Comments are not moderated, so the
+ *                   notification goes out the moment the comment is saved (see notifyCommentMentions).
  *   • Incidents   — "@username" in the description records WHICH residents are involved,
  *                   so admins see them as chips. The mentioned resident is NOT notified:
  *                   an incident report can be about theft / harassment, and telling the
@@ -155,6 +158,67 @@ function attachMentions(posts) {
   return posts;
 }
 
+/**
+ * Same as attachMentions, for comments (a tree: each comment may carry `replies`).
+ * Adds `comment.mentions = { groups, users }` to every comment and reply. Never throws.
+ * Comment rows use snake_case (`content`, `user_id`) — see getComments() in utils/db.js.
+ * @param {object|object[]} comments
+ * @returns the same argument
+ */
+function attachCommentMentions(comments) {
+  const flat = [];
+  const walk = (c) => { if (!c) return; flat.push(c); (c.replies || []).forEach(walk); };
+  (Array.isArray(comments) ? comments : [comments]).forEach(walk);
+  const empty = () => ({ groups: [], users: [] });
+  try {
+    const perComment = new Map();
+    const allNames = new Set();
+    const authorIds = new Set();
+    for (const c of flat) {
+      const tokens = extractTokens(c.content);
+      if (!tokens.length) continue;
+      perComment.set(c, tokens);
+      tokens.forEach(t => { if (!GROUP_NAMES.has(t)) allNames.add(t); else authorIds.add(c.user_id); });
+    }
+    if (!perComment.size) { flat.forEach(c => { c.mentions = empty(); }); return comments; }
+
+    const byName = new Map(resolveUsers([...allNames].slice(0, 300)).map(u => [u.username.toLowerCase(), u]));
+    const roleById = new Map();
+    if (authorIds.size) {
+      const ids = [...authorIds];
+      db.prepare(`SELECT id, role FROM users WHERE id IN (${ids.map(() => '?').join(',')})`)
+        .all(...ids).forEach(r => roleById.set(r.id, r.role));
+    }
+    for (const c of flat) {
+      const tokens = perComment.get(c) || [];
+      const groups = canMentionGroups(roleById.get(c.user_id)) ? tokens.filter(t => GROUP_NAMES.has(t)) : [];
+      const users = tokens.filter(t => !GROUP_NAMES.has(t) && byName.has(t))
+        .map(t => ({ username: byName.get(t).username, name: fullName(byName.get(t)) }));
+      c.mentions = { groups, users };
+    }
+  } catch (err) {
+    log.warn(`[mentions] attachCommentMentions failed: ${err.message}`);
+    flat.forEach(c => { if (!c.mentions) c.mentions = empty(); });
+  }
+  return comments;
+}
+
+/**
+ * Group tokens (@everyone / @boys / @girls) in `text` that `role` is NOT allowed to use.
+ * The server ignores them silently, so the routes use this to tell the person why nobody
+ * was notified. Empty array when the role may use groups or no group was typed.
+ */
+function blockedGroupMentions(text, role) {
+  if (canMentionGroups(role)) return [];
+  return extractTokens(text).filter(t => GROUP_NAMES.has(t));
+}
+
+function blockedGroupMessage(tokens) {
+  if (!tokens.length) return '';
+  const list = tokens.map(t => '@' + t).join(', ');
+  return `${list} can only be used by admins, so nobody was notified by it. People you mention by name are still notified.`;
+}
+
 // ── Notifications ──────────────────────────────────────────────────────────
 
 /**
@@ -219,6 +283,59 @@ function notifyPostMentions({ postId, io = _io }) {
 // A post that gets approved later (admin, AI review, auto-moderation) notifies at that moment.
 setPostApprovedHook((postId) => notifyPostMentions({ postId }));
 
+/**
+ * Notify the people mentioned in a freshly saved comment (or reply).
+ * Comments are not moderated and cannot be edited, so this runs once, right after saving.
+ *  • groups (@everyone / @boys / @girls) only count when the commenter is an admin;
+ *  • the commenter is never notified, and neither is the post's author — they already get
+ *    the "commented on your post" notification, a second one would just be noise;
+ *  • posts that are not approved are skipped (the notification link would not open).
+ * @param {{ comment: object, post: object, actorId: string, actorRole: string, actorName: string, io?: object }} args
+ *        comment = the row returned by addComment(); post = getPostById() result (camelCase)
+ * @returns {number} how many people were notified
+ */
+function notifyCommentMentions({ comment, post, actorId, actorRole, actorName, io = _io }) {
+  try {
+    if (!comment || !post || (post.status && post.status !== 'approved')) return 0;
+    const tokens = extractTokens(comment.content);
+    if (!tokens.length) return 0;
+
+    const recipients = new Map(); // userId → 'direct' | group name (a direct mention wins)
+    if (canMentionGroups(actorRole)) {
+      for (const g of tokens.filter(t => GROUP_NAMES.has(t))) {
+        for (const id of groupMemberIds(g)) if (!recipients.has(id)) recipients.set(id, g);
+      }
+    }
+    const names = tokens.filter(t => !GROUP_NAMES.has(t)).slice(0, MAX_USER_MENTIONS_PER_POST);
+    for (const u of resolveUsers(names)) recipients.set(u.id, 'direct');
+    recipients.delete(actorId);
+    if (post.userId !== actorId) recipients.delete(post.userId); // already told "commented on your post"
+    if (!recipients.size) return 0;
+
+    const who = actorName || 'Someone';
+    let sent = 0;
+    for (const [userId, kind] of recipients) {
+      try {
+        const message = kind === 'direct'
+          ? 'mentioned you in a comment'
+          : `mentioned ${kind === 'everyone' ? 'everyone' : GROUPS[kind].label.toLowerCase()} in a comment`;
+        createNotification({ userId, type: 'mention', actorId, targetId: post.id, message });
+        if (io) io.to(`user:${userId}`).emit('new-notification', {
+          userId, type: 'mention', postId: post.id, message: `${who} ${message}`,
+        });
+        sent++;
+      } catch (err) {
+        log.warn(`[mentions] comment notify failed for ${userId}: ${err.message}`); // one bad row must not stop the rest
+      }
+    }
+    if (sent) log.info(`[mentions] comment ${comment.id} on post ${post.id}: notified ${sent} resident(s)`);
+    return sent;
+  } catch (err) {
+    log.error(`[mentions] notifyCommentMentions failed: ${err.message}`);
+    return 0;
+  }
+}
+
 // ── Incident reports ───────────────────────────────────────────────────────
 
 /**
@@ -282,5 +399,6 @@ function suggest({ q, viewer, scope = 'post' }) {
 module.exports = {
   GROUPS, GROUP_ROLES,
   setIo, extractTokens, canMentionGroups,
-  attachMentions, notifyPostMentions, saveIncidentMentions, suggest,
+  attachMentions, attachCommentMentions, notifyPostMentions, notifyCommentMentions,
+  saveIncidentMentions, suggest, blockedGroupMentions, blockedGroupMessage,
 };

@@ -247,7 +247,7 @@ router.get('/api/users/:username/posts', (req, res) => {
   const page     = parseInt(req.query.page)  || 1;
   const limit    = parseInt(req.query.limit) || 10;
   const viewerId = req.isAuthenticated() ? req.user.id : null;
-  const posts    = getUserPosts({ userId: user.id, viewerId, page, limit });
+  const posts    = mentions.attachMentions(getUserPosts({ userId: user.id, viewerId, page, limit }));
   res.json({ posts, page, hasMore: posts.length === limit });
 });
 

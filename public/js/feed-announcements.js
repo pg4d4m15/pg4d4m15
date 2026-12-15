@@ -89,7 +89,10 @@
     main.appendChild(el('h2', 'text-sm font-extrabold leading-snug break-words mt-0.5', a.title));
 
     if (a.body) {
-      var body = el('p', 'text-sm leading-relaxed mt-1.5 break-words whitespace-pre-line', a.body);
+      var body = el('p', 'text-sm leading-relaxed mt-1.5 break-words whitespace-pre-line');
+      // Web addresses become tappable links (built as DOM nodes — still never parsed as HTML).
+      if (window.DamisLinks) window.DamisLinks.append(body, a.body, { inherit: true });
+      else body.textContent = a.body;
       main.appendChild(body);
 
       if (a.body.length > COLLAPSE_AT) {

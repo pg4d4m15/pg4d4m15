@@ -7,9 +7,13 @@
  *       gets groups, see utils/mentions.js). Picking someone inserts "@username " — usernames
  *       are what the server stores; people are SEARCHED by name here.
  *
+ *   <textarea data-mentions="post">  (comment / reply boxes that are created on the fly)
+ *       The picker is attached the first time the box gets focus — no extra JS per box.
+ *
  *   DamisMentions.renderText(content, post.mentions)  →  safe HTML string
- *       Escapes the text, then turns valid mentions into highlighted names/links.
- *       Unknown "@words" stay plain text.
+ *       Escapes the text, turns valid mentions into highlighted names/links, and (with
+ *       /js/linkify.js loaded) turns web addresses into clickable links.
+ *       Unknown "@words" stay plain text. Works for posts AND comments (same shape).
  *
  * Phones
  *   • The list sits right under the box (or above it when the on-screen keyboard leaves no
@@ -69,8 +73,8 @@
   // ── reading: highlight mentions in already-saved text ─────────────────────
   var TOKEN_RE = /(^|[^A-Za-z0-9_.@])@([A-Za-z0-9_.]{2,30})/g;
 
-  function renderText(content, mentions) {
-    var html = esc(content);
+  // `html` is already escaped; only the @mentions are turned into markup here.
+  function highlightMentions(html, mentions) {
     if (!mentions || html.indexOf('@') === -1) return html;
     var users = {};
     (mentions.users || []).forEach(function (u) { users[String(u.username).toLowerCase()] = u; });
@@ -91,6 +95,16 @@
     });
   }
 
+  function renderText(content, mentions) {
+    var text = String(content == null ? '' : content);
+    var links = window.DamisLinks;
+    // Web addresses are split out FIRST so an "@" inside a link (e.g. facebook.com/@page) is never read as a mention.
+    if (links && typeof links.html === 'function') {
+      return links.html(text, function (chunk) { return highlightMentions(esc(chunk), mentions); });
+    }
+    return highlightMentions(esc(text), mentions);
+  }
+
   // ── writing: the picker ───────────────────────────────────────────────────
   var uid = 0;
 
@@ -98,6 +112,7 @@
     if (!ta || ta.__dmMentions) return null;
     ta.__dmMentions = true;
     var scope = (opts && opts.scope) === 'incident' ? 'incident' : 'post';
+    var anchorHost = !!(opts && opts.anchor === 'host');   // comment boxes: line the list up with the whole rounded box
     var id = 'dm-menu-' + (++uid);
 
     var host = ta.parentElement;
@@ -147,19 +162,29 @@
     function place() {
       // Under the box by default; above it when the keyboard leaves too little room below.
       var vv = window.visualViewport;
-      var r = ta.getBoundingClientRect();
+      var box = anchorHost ? host : ta;
+      var r = box.getBoundingClientRect();
       var viewH = vv ? vv.height : window.innerHeight;
       var top = vv ? vv.offsetTop : 0;
       var below = top + viewH - r.bottom;
       var above = r.top - top;
-      menu.style.left = ta.offsetLeft + 'px';
-      menu.style.width = ta.offsetWidth + 'px';
+      if (anchorHost) {
+        menu.style.left = '0px';
+        menu.style.width = host.clientWidth + 'px';
+      } else {
+        menu.style.left = ta.offsetLeft + 'px';
+        menu.style.width = ta.offsetWidth + 'px';
+      }
       if (below < 190 && above > below) {
         menu.style.top = 'auto';
-        menu.style.bottom = (host.clientHeight - ta.offsetTop + 4) + 'px';
+        menu.style.bottom = anchorHost
+          ? (host.clientHeight + 4) + 'px'
+          : (host.clientHeight - ta.offsetTop + 4) + 'px';
       } else {
         menu.style.bottom = 'auto';
-        menu.style.top = (ta.offsetTop + ta.offsetHeight + 4) + 'px';
+        menu.style.top = anchorHost
+          ? (host.clientHeight + 4) + 'px'
+          : (ta.offsetTop + ta.offsetHeight + 4) + 'px';
       }
     }
 
@@ -294,6 +319,14 @@
 
     return { close: close };
   }
+
+  // Comment / reply boxes are created on the fly: <textarea data-mentions="post"> gets the picker on first focus.
+  document.addEventListener('focusin', function (e) {
+    var t = e.target;
+    if (t && t.tagName === 'TEXTAREA' && t.hasAttribute('data-mentions') && !t.__dmMentions) {
+      attach(t, { scope: t.getAttribute('data-mentions') === 'incident' ? 'incident' : 'post', anchor: 'host' });
+    }
+  }, true);
 
   window.DamisMentions = { attach: attach, renderText: renderText };
 })();

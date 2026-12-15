@@ -262,9 +262,10 @@
     await loadSupportEntry();
     if(urlU) openByUsername(urlU);
     // Auto-open support chat if ?support=1 (must be after loadSupportEntry so supportAdmin is populated)
-    if(new URLSearchParams(window.location.search).get('support')==='1') openSupportChat();
+    if(new URLSearchParams(window.location.search).get('support')==='1') window.location.replace(SUPPORT_FB_URL);
   }
 
+  const SUPPORT_FB_URL='https://www.facebook.com/usernamenotavailablepleasechooseanotherusername/';
   let supportAdmin = null;
   async function loadSupportEntry(){
     try{
@@ -288,32 +289,17 @@
             </div>
             <div class="flex-1 min-w-0">
               <p class="text-sm font-bold text-brand-700 dark:text-brand-400 truncate">PGA-DAMIS Support</p>
-              <p class="text-xs text-slate-400 truncate">Message our support team</p>
+              <p class="text-xs text-slate-400 truncate">Message us on Facebook</p>
             </div>
           </div>
         </div>`;
     }catch(e){ console.warn('Support admin lookup failed:', e); }
   }
 
-  async function openSupportChat(){
-    if(!supportAdmin){
-      try{
-        const r=await fetch('/api/auth/support-admin');
-        if(!r.ok){toast('Support is unavailable right now.','error');return;}
-        supportAdmin=await r.json();
-      }catch{toast('Support is unavailable right now.','error');return;}
-    }
-    // If the current user IS the admin, they can't DM themselves.
-    // Show a note instead.
-    if(currentUser && supportAdmin.id === currentUser.id){
-      toast('You are the support admin! Check your inbox for incoming support messages.','info');
-      return;
-    }
-    await openConversation(
-      supportAdmin.id, supportAdmin.firstName, supportAdmin.lastName,
-      supportAdmin.username,
-      supportAdmin.avatar||avatarUrl(supportAdmin.firstName,supportAdmin.lastName)
-    );
+  // Contact Support now goes to the admin's Facebook page (opens in a new tab / the Facebook app).
+  function openSupportChat(){
+    const w=window.open(SUPPORT_FB_URL,'_blank','noopener,noreferrer');
+    if(!w) window.location.href=SUPPORT_FB_URL;   // popup blocked (some in-app browsers) → just go there
   }
 
   async function loadNavNotifs(){

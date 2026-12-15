@@ -5,6 +5,7 @@
  * GET  /api/posts/explore     — all public posts
  * POST /api/posts             — create a post (with optional image)
  * GET  /api/mentions/suggest  — "@" picker: residents (and, for admins, @everyone/@boys/@girls)
+ *                                 the same "@" mentions work in comments and replies
  * GET  /api/posts/:id         — single post with comments
  * PUT  /api/posts/:id         — edit your post
  * DELETE /api/posts/:id       — delete your post
@@ -222,7 +223,9 @@ When a post is CLEARLY safe, confidence = 95-100. Don't overthink normal content
         }
       });
     }
-    res.status(201).json({ post });
+    // A resident who types @everyone / @boys / @girls gets told why nobody was notified (admins only).
+    const warning = mentions.blockedGroupMessage(mentions.blockedGroupMentions(post.content, req.user.role));
+    res.status(201).json({ post, ...(warning ? { warning } : {}) });
   } catch (err) {
     console.error('create-post error:', err);
     res.status(500).json({ error: 'Failed to create post.' });
@@ -242,7 +245,7 @@ router.get('/api/posts/:id', (req, res) => {
   if (post.status !== 'approved' && !(viewerId && viewerId === post.userId) && !isAdmin) {
     return res.status(404).json({ error: 'Post not found.' });
   }
-  const comments = getComments(req.params.id);
+  const comments = mentions.attachCommentMentions(getComments(req.params.id));
   res.json({ post: mentions.attachMentions(post), comments });
 });
 
@@ -256,7 +259,8 @@ router.put('/api/posts/:id', requireAuth, (req, res) => {
   if (!post) return res.status(403).json({ error: 'Not found or not your post.' });
   // Mentions added by the edit are notified (people already notified are skipped).
   if (post.status === 'approved') mentions.notifyPostMentions({ postId: post.id, io: req.app.get('io') });
-  res.json({ post: mentions.attachMentions(post) });
+  const warning = mentions.blockedGroupMessage(mentions.blockedGroupMentions(post.content, req.user.role));
+  res.json({ post: mentions.attachMentions(post), ...(warning ? { warning } : {}) });
 });
 
 // ════════════════════════════════════════════════════
@@ -301,7 +305,7 @@ router.get('/api/posts/:id/comments', (req, res) => {
   const comments = getComments(req.params.id);
   const { toUTC: _toUTC } = require('../utils/db');
   const commentsMapped = comments.map(c => ({...c, created_at: _toUTC(c.created_at), replies: (c.replies||[]).map(r => ({...r, created_at: _toUTC(r.created_at)}))}));
-  res.json({ comments: commentsMapped });
+  res.json({ comments: mentions.attachCommentMentions(commentsMapped) });
 });
 
 router.post('/api/posts/:id/comments', requireAuth, (req, res) => {
@@ -324,10 +328,18 @@ router.post('/api/posts/:id/comments', requireAuth, (req, res) => {
     createNotification({ userId: post.userId, type: 'comment', actorId: req.user.id, targetId: post.id, message: msgText });
     if (io) io.to(`user:${post.userId}`).emit('new-notification', { userId: post.userId });
   }
+  // @mentions in the comment / reply: notify the people named (groups: admins only)
+  mentions.notifyCommentMentions({
+    comment, post, actorId: req.user.id, actorRole: req.user.role,
+    actorName: `${req.user.firstName || ''} ${req.user.lastName || ''}`.trim(), io,
+  });
+  mentions.attachCommentMentions(comment);
+
   // Real-time broadcast to anyone viewing this post
   if (io) io.emit(`post-comment:${req.params.id}`, { comment });
 
-  res.status(201).json({ comment });
+  const warning = mentions.blockedGroupMessage(mentions.blockedGroupMentions(cleanContent, req.user.role));
+  res.status(201).json({ comment, ...(warning ? { warning } : {}) });
 });
 
 router.delete('/api/comments/:id', requireAuth, (req, res) => {
